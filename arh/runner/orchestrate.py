@@ -204,6 +204,78 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
     return result
 
 
+# The study's arms, in the order a quota-limited campaign should spend on them.
+# Baseline first because every other arm is measured *against* it; the
+# intervention arm next because it is the Stage-4 deliverable; the perturbation
+# arms last because R_Rob is one dimension of three and the cheapest to defer.
+# Ordering matters concretely: at 500 free-tier calls/day the first two arms
+# complete in ~6 days and yield both headline results, while waiting on all four
+# would surface nothing for ~12.
+ARMS: list[tuple[str, dict]] = [
+    ("baseline", {"perturbations": ("none",), "intervention": False}),
+    ("intervention", {"perturbations": ("none",), "intervention": True}),
+    ("prompt", {"perturbations": ("prompt",), "intervention": False}),
+    ("fault", {"perturbations": ("fault",), "intervention": False}),
+]
+
+ARM_NAMES = [name for name, _ in ARMS]
+
+
+def arm_status(config: str, out_path: Path) -> list[dict]:
+    """Pending/done counts per arm — what a resumable campaign has left to do."""
+    rows = []
+    for name, kw in ARMS:
+        proj = projection(config, out_path, **kw)
+        rows.append({"arm": name, **proj})
+    return rows
+
+
+def run_all_arms(
+    config: str,
+    out_path: Path,
+    *,
+    arms: tuple[str, ...] | None = None,
+    use_verifier_model: bool = False,
+    on_episode: Callable[[EpisodeRecord], None] | None = None,
+    on_arm: Callable[[str, CampaignResult], None] | None = None,
+) -> dict:
+    """Spend one sitting's quota across the arms, in ARMS order.
+
+    A single-arm command wastes whatever quota is left when that arm completes —
+    with a 500-call daily ceiling and a ~985-call arm, that is a real loss. This
+    walks to the next arm instead, and stops the moment quota is gone.
+    """
+    selected = [(n, kw) for n, kw in ARMS if arms is None or n in arms]
+    totals = {"completed": 0, "succeeded": 0, "calls_made": 0, "discarded": 0,
+              "remaining": 0, "stopped_on_quota": False, "arms": {}}
+
+    for name, kw in selected:
+        pending = projection(config, out_path, **kw)["episodes_pending"]
+        if pending == 0:
+            totals["arms"][name] = {"skipped": True, "remaining": 0}
+            continue
+
+        result = run_campaign(config, out_path, on_episode=on_episode,
+                              use_verifier_model=use_verifier_model, **kw)
+        totals["completed"] += result.completed
+        totals["succeeded"] += result.succeeded
+        totals["calls_made"] += result.calls_made
+        totals["discarded"] += result.discarded
+        totals["arms"][name] = {"skipped": False, "completed": result.completed,
+                                "remaining": result.remaining,
+                                "stopped_on_quota": result.stopped_on_quota}
+        if on_arm:
+            on_arm(name, result)
+        if result.stopped_on_quota:
+            totals["stopped_on_quota"] = True
+            break       # the daily pool is gone; every later arm would 429 too
+
+    totals["remaining"] = sum(
+        projection(config, out_path, **kw)["episodes_pending"] for _, kw in selected
+    )
+    return totals
+
+
 def projection(config: str, out_path: Path,
                perturbations: tuple[str, ...] = ("none",),
                intervention: bool = False) -> dict:

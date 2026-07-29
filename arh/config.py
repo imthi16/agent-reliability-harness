@@ -61,6 +61,25 @@ PROVIDER_MODELS: dict[str, tuple[str, str]] = {
 REQUESTS_PER_SECOND = 0.30      # ~18/min, just under the observed ceiling
 MAX_PROVIDER_RETRIES = 6        # transient 429/5xx only; not agent-visible
 
+# There is a *second*, harder ceiling: a per-day cap. Read verbatim off a live 429
+# for gemini-3.1-flash-lite on 2026-07-29:
+#
+#   quotaId:     GenerateRequestsPerDayPerProjectPerModel-FreeTier
+#   quotaValue:  500
+#
+# Three consequences, none of them obvious from the error text:
+#   - The 429's `retryDelay` says ~6s, which is a lie for this quota — the pool
+#     refills at midnight Pacific, not in six seconds. Retrying is pointless and
+#     `MAX_PROVIDER_RETRIES` above will simply burn the retry budget.
+#   - It is per *model*, so the verifier model draws from its own 500. Only the
+#     agent-under-test's pool bounds the campaign, and the agent model cannot be
+#     swapped mid-study without invalidating every episode already collected.
+#   - The smoke study needs ~5,700 calls at observed rates, i.e. ~12 sittings.
+#     This is why `arh campaign` walks all arms in one sitting and why
+#     scripts/daily_campaign.sh exists: a single-arm command wastes whatever is
+#     left of the 500 when that arm completes.
+FREE_TIER_REQUESTS_PER_DAY = 500
+
 # Measured over the first 9 real episodes (gemini-3.1-flash-lite, buckets 5-20):
 # the agent takes ~2x the canonical action count, recovering from 5-9 failed tool
 # calls per episode. Campaign planning must use this, not the canonical path, or a

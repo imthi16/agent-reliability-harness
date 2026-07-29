@@ -159,6 +159,118 @@ def test_non_quota_provider_error_is_skipped_not_scored(tmp_path, patched):
     assert len(read_records(out)) == 3
 
 
+class _ArmAwareStub:
+    """Like _StubEpisode, but builds ids with the real `episode_id`.
+
+    Necessary for multi-arm tests: a stub that hardcodes the `|base` suffix gives
+    the intervention arm the *same* ids as the control arm, so the resume logic
+    would treat the treated arm as already complete and silently run nothing.
+    """
+
+    def __init__(self, *, quota_after=None):
+        self.quota_after = quota_after
+        self.calls = 0
+        self.seen: list[tuple[str, bool]] = []
+
+    def __call__(self, task, model, **kw):
+        from arh.runner.episode import episode_id
+        from arh.runner.record import EpisodeRecord
+        self.calls += 1
+        quota = self.quota_after is not None and self.calls > self.quota_after
+        self.seen.append((kw["perturbation"], kw["intervention"]))
+        return EpisodeRecord(
+            episode_id=episode_id(task, kw["k_index"], kw["temperature"],
+                                  kw["perturbation"], kw["intervention"]),
+            task_id=task.task_id, domain=task.domain, bucket=task.bucket,
+            variant=task.variant, seed=task.seed, k_index=kw["k_index"],
+            temperature=kw["temperature"], perturbation=kw["perturbation"],
+            intervention=kw["intervention"], success=not quota, api_calls=3,
+            failure_mode="provider_error" if quota else None,
+            error_detail="RESOURCE_EXHAUSTED: quota" if quota else None,
+        )
+
+
+def test_arms_run_in_priority_order(tmp_path, patched):
+    """Baseline before intervention before the perturbation arms.
+
+    The order is what makes a quota-limited study useful early: both headline
+    results land once the first two arms finish, instead of nothing landing until
+    all four do.
+    """
+    from arh.runner.orchestrate import ARM_NAMES, run_all_arms
+
+    stub = patched(_ArmAwareStub())
+    run_all_arms("smoke", tmp_path / "e.jsonl")
+
+    assert ARM_NAMES == ["baseline", "intervention", "prompt", "fault"]
+    order, seen = [], set()
+    for pert, iv in stub.seen:
+        key = ("intervention" if iv else pert)
+        if key not in seen:
+            seen.add(key)
+            order.append(key)
+    assert order == ["none", "intervention", "prompt", "fault"]
+
+
+def test_all_arms_complete_and_are_not_double_counted(tmp_path, patched):
+    from arh.runner.orchestrate import run_all_arms
+
+    out = tmp_path / "e.jsonl"
+    patched(_ArmAwareStub())
+    totals = run_all_arms("smoke", out)
+
+    assert totals["completed"] == 4 * 48          # four arms x 48 episodes
+    assert totals["remaining"] == 0
+    records = read_records(out)
+    assert len(records) == 4 * 48
+    assert len({r.episode_id for r in records}) == 4 * 48, "ids must be unique per arm"
+
+    # A second sitting must spend nothing.
+    again = run_all_arms("smoke", out)
+    assert again["completed"] == 0 and again["remaining"] == 0
+
+
+def test_quota_stop_halts_every_later_arm(tmp_path, patched):
+    """The daily pool is shared, so continuing to the next arm would only 429."""
+    from arh.runner.orchestrate import run_all_arms
+
+    out = tmp_path / "e.jsonl"
+    stub = patched(_ArmAwareStub(quota_after=10))
+    totals = run_all_arms("smoke", out)
+
+    assert totals["stopped_on_quota"] is True
+    assert totals["completed"] == 10
+    assert totals["remaining"] == 4 * 48 - 10
+    assert all(not iv for _, iv in stub.seen), "must not have reached the intervention arm"
+    assert len(read_records(out)) == 10
+
+
+def test_arm_subset_is_honoured(tmp_path, patched):
+    from arh.runner.orchestrate import run_all_arms
+
+    out = tmp_path / "e.jsonl"
+    stub = patched(_ArmAwareStub())
+    totals = run_all_arms("smoke", out, arms=("baseline", "fault"))
+
+    assert totals["completed"] == 2 * 48
+    assert {pert for pert, _ in stub.seen} == {"none", "fault"}
+    assert set(totals["arms"]) == {"baseline", "fault"}, "unselected arms must not run"
+
+
+def test_arm_status_reports_pending_per_arm(tmp_path, patched):
+    from arh.runner.orchestrate import arm_status, run_campaign
+
+    out = tmp_path / "e.jsonl"
+    patched(_ArmAwareStub())
+    run_campaign("smoke", out, max_episodes=5)          # partial baseline only
+
+    rows = {r["arm"]: r for r in arm_status("smoke", out)}
+    assert rows["baseline"]["episodes_done"] == 5
+    assert rows["baseline"]["episodes_pending"] == 43
+    assert rows["intervention"]["episodes_done"] == 0
+    assert rows["fault"]["episodes_pending"] == 48
+
+
 def test_discarded_episodes_are_counted_and_named(tmp_path, patched):
     """A silent discard is how a systematic harness defect hides.
 

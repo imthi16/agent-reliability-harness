@@ -82,6 +82,76 @@ def _cmd_run(args) -> int:
     return 0
 
 
+def _cmd_campaign(args) -> int:
+    """Run every arm of the study in priority order until the daily quota runs out.
+
+    Idempotent and safe to schedule: completed episodes are skipped, a quota stop
+    records nothing partial, and exit 3 means "more to do tomorrow" rather than
+    an error.
+    """
+    from arh.runner.orchestrate import ARM_NAMES, arm_status, run_all_arms
+
+    config = args.config or get_settings().arh_config
+    out_path = Path(args.out)
+    settings = get_settings()
+    agent_model, _ = settings.models()
+    arms = tuple(args.arms.split(",")) if args.arms else None
+    if arms:
+        unknown = [a for a in arms if a not in ARM_NAMES]
+        if unknown:
+            print(f"unknown arm(s) {unknown}; choose from {ARM_NAMES}", file=sys.stderr)
+            return 2
+
+    rows = [r for r in arm_status(config, out_path) if arms is None or r["arm"] in arms]
+    print(f"provider={settings.arh_provider} model={agent_model} config={config} out={out_path}")
+    print(f"\n{'arm':<14} {'done':>9} {'pending':>8} {'est calls':>10}")
+    for r in rows:
+        print(f"{r['arm']:<14} {r['episodes_done']:>4}/{r['episodes_total']:<4} "
+              f"{r['episodes_pending']:>8} {r['est_model_calls_observed']:>10}")
+    total_pending = sum(r["episodes_pending"] for r in rows)
+    total_calls = sum(r["est_model_calls_observed"] for r in rows
+                      if r["episodes_pending"])
+    print(f"\n{total_pending} episodes pending, ~{total_calls} model calls remaining")
+    print(f"budget cap: ${settings.arh_budget_usd:.2f}")
+
+    if args.dry_run:
+        return 0
+    if total_pending == 0:
+        print("\nnothing to do — every selected arm is complete.")
+        return 0
+    if not args.yes:
+        print("\nthis run spends API quota. re-run with --yes to start.", file=sys.stderr)
+        return 2
+
+    print()
+    totals = run_all_arms(
+        config, out_path, arms=arms,
+        use_verifier_model=args.use_verifier_model,
+        on_episode=lambda r: print(
+            f"  {r.task_id:<20} k{r.k_index} {r.perturbation:<6} "
+            f"{'iv' if r.intervention else 'base':<4} "
+            f"{'PASS' if r.success else 'FAIL':<4} {r.n_actions:>3}/{r.bucket:<3} "
+            f"rb={r.n_rollbacks} {r.failure_mode or ''}"),
+        on_arm=lambda name, res: print(
+            f"  -- arm '{name}': {res.completed} done this sitting, "
+            f"{res.remaining} left\n"),
+    )
+
+    print(f"completed {totals['completed']} episodes this sitting "
+          f"({totals['succeeded']} passed), {totals['remaining']} remaining overall")
+    print(f"model calls: {totals['calls_made']}")
+    if totals["discarded"]:
+        print(f"\nWARNING: {totals['discarded']} episode(s) discarded as harness "
+              f"failures, not scored. Investigate.", file=sys.stderr)
+    if totals["stopped_on_quota"]:
+        print("\nSTOPPED: daily provider quota exhausted. No partial episode was recorded.")
+        print("Re-run this same command tomorrow; it re-spends nothing.")
+        return 3
+    if totals["remaining"] == 0:
+        print("\nall selected arms complete. Next: `arh metrics` then `arh report`.")
+    return 0
+
+
 def _print_discards(result) -> None:
     """Harness-caused drops are never silent — see CampaignResult.discarded."""
     if not result.discarded:
@@ -292,6 +362,20 @@ def main(argv: list[str] | None = None) -> int:
                          help="episode JSONL file or directory")
     metrics.add_argument("--out", default="results/metrics.json")
     metrics.set_defaults(fn=_cmd_metrics)
+    camp = sub.add_parser("campaign",
+                          help="run every arm in priority order until quota runs out "
+                               "(idempotent; safe to schedule daily)")
+    camp.add_argument("--config", choices=sorted(PLANS), default=None)
+    camp.add_argument("--out", default="results/raw/episodes.jsonl")
+    camp.add_argument("--arms", default=None,
+                      help="comma-separated subset, e.g. 'baseline,intervention' "
+                           "(default: all, in priority order)")
+    camp.add_argument("--dry-run", action="store_true", help="show per-arm status and exit")
+    camp.add_argument("--use-verifier-model", action="store_true",
+                      help="intervention arm: enable the judgment-based rubric")
+    camp.add_argument("--yes", action="store_true", help="authorise spending API quota")
+    camp.set_defaults(fn=_cmd_campaign)
+
     exp = sub.add_parser("experiment",
                          help="run the intervention arm and compare it to the control")
     exp.add_argument("--config", choices=sorted(PLANS), default=None)

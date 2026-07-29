@@ -132,6 +132,39 @@ The intervention gates *executed steps*, so it cannot detect **premature complet
 
 Next: resume the control arm daily to 48 episodes, then run `arh experiment --config smoke --yes` on the same tasks/seeds/K and read `results/experiment.json` once. No tuning before the first read-out (EXPERIMENT.md §1).
 
+## Quota blocker resolved: the study is completable on the free tier (2026-07-29)
+
+The open decision recorded in Phase 2 ("enable billing, spread across days, or reduce K") is now answerable with a number instead of a guess. Read verbatim off a live 429 for `gemini-3.1-flash-lite`:
+
+```
+quotaId:    GenerateRequestsPerDayPerProjectPerModel-FreeTier
+quotaValue: 500
+```
+
+**500 requests per day, per project, per model** — and the earlier Phase-2 note ("limit: 20") was the per-*minute* ceiling, not a daily one. Three things the error text hides:
+
+- **The `retryDelay` field says ~6s and is misleading for this quota.** The pool refills daily, so retrying just burns `MAX_PROVIDER_RETRIES`. Pacing, not retrying, remains the control.
+- **The cap is per model**, so the verifier model has its own 500. Only the agent-under-test's pool bounds the campaign — and that model cannot be swapped mid-study without invalidating every episode already collected.
+- **Cost is dominated by the long buckets.** Measured per-episode calls: B=5 → 10.8, B=10 → 24.2, B=20 → 29.0, B=40 → 49.5. A B=40 episode costs **4.6×** a B=5 one, so bucket 40 alone is about half the campaign.
+
+Remaining work, using those observed rates rather than the flat 1.8× multiplier:
+
+| arm | episodes | est. calls | sittings |
+|---|---|---|---|
+| finish control baseline | 32 | ~985 | 2 |
+| intervention arm | 48 | ~1,700 | 3.5 |
+| **both headline results** | | **~2,700** | **~6** |
+| prompt arm (`R_prompt`) | 48 | ~1,360 | 3 |
+| fault arm (`R_fault`) | 48 | ~1,630 | 3.5 |
+| **full smoke study** | **176** | **~5,700** | **~12** |
+
+So: **no billing required, no scope cut required, ~12 unattended sittings.** Built to make that actually happen:
+
+- **`arh campaign`** walks all four arms in one sitting, in priority order (baseline → intervention → prompt → fault), and stops the moment quota is gone. The ordering is not cosmetic: the first two arms yield *both* headline results in ~6 sittings, whereas waiting on all four surfaces nothing for ~12. A single-arm `arh run` wasted whatever was left of the 500 when that arm completed — with a ~985-call arm against a 500-call ceiling, that is a real daily loss.
+- **`scripts/daily_campaign.sh`** for cron: runs a sitting, then recomputes `metrics.json` and the report from whatever is on disk. Exits 0 always, because a quota stop is the expected daily outcome, not a failure. Verified end to end today (recorded nothing, refreshed artefacts, exit 3 handled).
+
+Found while testing: the multi-arm tests needed a stub that builds ids via the real `episode_id`. The existing `_StubEpisode` hardcodes the `|base` suffix, which gives the intervention arm the *same* ids as the control arm — the resume logic would then treat the treated arm as already complete and run nothing at all, silently.
+
 ## Phase 6a — Report generator (2026-07-29)
 
 `arh/report/{plots,tables}.py` + `arh report` (spends nothing; reads `metrics.json`, not raw episodes, so a figure can never disagree with a recorded metric). CI now renders the report from the committed metrics with no credentials. `uv run pytest -q` → **166 passed** (16 new). The README itself is still unwritten — it needs the campaign's real numbers, which is Phase 6b.

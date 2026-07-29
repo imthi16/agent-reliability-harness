@@ -31,7 +31,9 @@ Owner: Mohamed Imthiyas — Full Stack AI Engineer (LangGraph/LangSmith/FastAPI/
 
 **Phase 5 invariant that must not be relaxed:** the step verifier is constructed from `(domain, instruction)` and never from a `Task`. Giving it `task.solution` / `task.checker` / `task.min_steps` turns it into an oracle and makes the measured `pass^k` gain meaningless while looking exactly like a real result. Two tests pin it behaviourally: a canonical trajectory rolls back 0 times, and an agent that stops early still fails.
 
-**Campaign is mid-flight.** Resume with `uv run arh run --config smoke --yes`; it stops cleanly when quota is exhausted (exit 3) and re-spends nothing. See PROGRESS.md for the quota findings.
+**Campaign is mid-flight and quota-bound, not blocked.** The free tier allows **500 requests/day per model** (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, read off a live 429 — the `retryDelay` field is misleading, the pool refills daily). The remaining smoke study is ~5,700 calls ≈ 12 sittings; both headline results land after ~6.
+
+Resume with `uv run arh campaign --config smoke --yes` — it walks all four arms in priority order (baseline → intervention → prompt → fault) so a day's full 500 gets used, stops cleanly at exit 3, and re-spends nothing. `scripts/daily_campaign.sh` is the cron wrapper. Prefer it over `arh run`, which does one arm and wastes the remainder of the day's pool. See PROGRESS.md for the measured per-bucket costs (a B=40 episode costs 4.6× a B=5 one).
 
 ## Commands
 
@@ -43,6 +45,8 @@ uv run pytest -q                         # full test suite (~0.5s, no API key ne
 uv run pytest tests/test_tasks.py -q     # one file
 uv run pytest tests/test_tasks.py::test_hand_trace_files_b05_t1 -q   # one test
 uv run arh audit                         # suite size + what artifacts exist on disk
+uv run arh campaign --dry-run            # per-arm pending counts + remaining call estimate
+uv run arh campaign --config smoke --yes # one sitting across all arms; exit 3 = resume tomorrow
 uv run arh run --dry-run                 # list smoke tasks + projected episode count
 uv run arh run --dry-run --config full   # 36 tasks -> 576 baseline episodes
 uv run python -m arh.tasks.perturb.build_paraphrases   # regenerate paraphrases.json
