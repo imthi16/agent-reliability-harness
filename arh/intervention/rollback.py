@@ -1,0 +1,183 @@
+"""The intervention itself: verifier-gated rollback with pruning and localization.
+
+One `RollbackPolicy` per episode. The agent loop calls three hooks (see
+`agent/graph.py`), and everything the intervention does happens in them, so the
+control arm runs *the same* agent and tool nodes with `intervention=None`. That
+matters more than it looks: if the two arms had separate graphs, any later edit
+to one would silently confound the before/after comparison this phase exists to
+produce.
+
+On a failed step the policy does four things, each traceable to a paper:
+
+1. **Restore** the environment to the last verified checkpoint. Without this the
+   agent retries on top of corrupted state and the retry cannot succeed.
+2. **Prune** the failed attempt from the message history — whole
+   `AIMessage`/`ToolMessage` pair, never half of one. Two constraints coincide
+   here: 2509.09677 (self-conditioning: a model shown its own past error keeps
+   making it) and the Gemini 3.x requirement that every historical `functionCall`
+   carry its `thoughtSignature`, which a partial prune would strip.
+3. **Localize** the error: one injected line naming which step failed and why,
+   from the verifier rather than from the agent. Tyen et al. (2311.08516) —
+   models can correct errors they cannot find, so the finding is external.
+4. **Retry**, at most `MAX_RETRIES_PER_STEP` times. Then the episode ends as
+   `verifier_exhausted` rather than looping.
+
+Note that the *localization hints* are kept across retries of the same step even
+though the failed attempts are pruned. They are not the agent's own reasoning —
+they are external verifier output, which is the one thing 2310.01798 (LLMs
+cannot self-correct unaided) says the retry needs.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
+
+from arh.intervention.checkpointer import EpisodeCheckpointer
+from arh.intervention.verifier import StepVerdict, StepVerifier
+
+MAX_RETRIES_PER_STEP = 2  # per CLAUDE.md; then the episode fails verifier_exhausted
+
+RETRY_HINT = ("Step {step} failed verification: {reason}. "
+              "The environment has been rolled back to before that step. Retry differently.")
+
+
+@dataclass
+class InterventionStats:
+    """What the intervention did, for the cost/benefit side of the report."""
+
+    n_verified_steps: int = 0
+    n_rollbacks: int = 0
+    n_verifier_checks: int = 0
+    n_verifier_model_calls: int = 0
+    n_messages_pruned: int = 0
+    exhausted_at_step: int | None = None
+    rollback_reasons: list[str] = field(default_factory=list)
+
+
+class RollbackPolicy:
+    """Per-episode intervention state machine.
+
+    Args:
+        env: the episode environment (or FaultyEnv wrapper) — rolled back in place.
+        verifier: a `StepVerifier`; holds no ground truth by construction.
+        checkpointer: durable env-state store, one thread per episode.
+        max_retries: retries allowed per logical step.
+    """
+
+    def __init__(
+        self,
+        env: Any,
+        verifier: StepVerifier,
+        checkpointer: EpisodeCheckpointer,
+        *,
+        max_retries: int = MAX_RETRIES_PER_STEP,
+    ) -> None:
+        self.env = env
+        self.verifier = verifier
+        self.checkpointer = checkpointer
+        self.max_retries = max_retries
+        self.stats = InterventionStats()
+        self.exhausted = False
+
+        self.verified_steps = 0
+        self._retries: dict[int, int] = {}
+        self._before: dict | None = None
+        self._observed: tuple[str, dict, dict] | None = None
+
+        # Checkpoint 0 is the pristine environment, so a step-1 failure has
+        # somewhere to roll back to. Without it the first bad step is permanent.
+        self.checkpointer.save(0, env)
+
+    # ---------------------------------------------------------------- hooks
+
+    def before_call(self) -> None:
+        """Snapshot the environment immediately before a tool call runs."""
+        self._before = self.env.checkpoint()
+
+    def after_call(self, tool: str, args: dict, result: dict) -> None:
+        """Stash what the call did, for the verify node to judge."""
+        self._observed = (tool, args, result)
+
+    def after_step(self, messages: list[Any]) -> dict:
+        """Verify the step just executed; return the state delta for the graph.
+
+        An empty delta means "carry on". A non-empty one carries the RemoveMessage
+        deletions and the localization hint for a retry.
+        """
+        if self._observed is None:      # nothing executed; nothing to verify
+            return {}
+
+        tool, args, result = self._observed
+        before = self._before if self._before is not None else {}
+        verdict = self.verifier.verify(
+            tool, args, result, before=before, after=self.env.checkpoint(),
+        )
+        self.stats.n_verifier_checks = self.verifier.n_checks
+        self.stats.n_verifier_model_calls = self.verifier.n_model_calls
+        self._observed = None
+
+        if verdict.ok:
+            return self._accept()
+        return self._reject(verdict, messages)
+
+    # ------------------------------------------------------------- outcomes
+
+    def _accept(self) -> dict:
+        self.verified_steps += 1
+        self.stats.n_verified_steps = self.verified_steps
+        self._retries.pop(self.verified_steps - 1, None)
+        self.checkpointer.save(self.verified_steps, self.env)
+        return {}
+
+    def _reject(self, verdict: StepVerdict, messages: list[Any]) -> dict:
+        step_no = self.verified_steps + 1
+        used = self._retries.get(self.verified_steps, 0) + 1
+        self._retries[self.verified_steps] = used
+
+        if used > self.max_retries:
+            # Out of retries for this step. Stop rather than loop: an episode that
+            # cannot get past step N is a failure, and labelling it
+            # `verifier_exhausted` keeps it distinguishable from a wrong answer.
+            self.exhausted = True
+            self.stats.exhausted_at_step = step_no
+            return {}
+
+        self.checkpointer.restore_into(self.env)
+        self.stats.n_rollbacks += 1
+        self.stats.rollback_reasons.append(f"step {step_no} [{verdict.check}]")
+
+        removals = _prune_last_exchange(messages)
+        self.stats.n_messages_pruned += len(removals)
+        hint = RETRY_HINT.format(step=step_no, reason=verdict.reason)
+        return {"messages": [*removals, HumanMessage(hint)]}
+
+
+def _prune_last_exchange(messages: list[Any]) -> list[RemoveMessage]:
+    """RemoveMessages for the trailing AIMessage + its ToolMessage results.
+
+    Walks back over the trailing tool results and takes the `AIMessage` that
+    requested them, so the pair is always removed whole. Removing the tool
+    results alone would leave a `functionCall` with no response — which Gemini
+    3.x rejects outright — and removing the AIMessage alone would orphan the
+    responses. A message without an id cannot be addressed by `RemoveMessage`,
+    so the prune stops rather than tearing a pair in half.
+    """
+    idx = len(messages) - 1
+    tool_results: list[Any] = []
+    while idx >= 0 and isinstance(messages[idx], ToolMessage):
+        tool_results.append(messages[idx])
+        idx -= 1
+    if not tool_results:
+        return []       # nothing was executed; a bare final-answer turn is not ours to cut
+    if idx < 0 or not isinstance(messages[idx], AIMessage):
+        return []
+    if not getattr(messages[idx], "tool_calls", None):
+        return []       # the results belong to some earlier turn; do not guess
+
+    pair = [messages[idx], *tool_results]
+    if any(getattr(m, "id", None) is None for m in pair):
+        return []
+    return [RemoveMessage(id=m.id) for m in pair]

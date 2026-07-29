@@ -65,6 +65,19 @@ class EnvBase:
     def snapshot(self) -> dict:
         raise NotImplementedError
 
+    def checkpoint(self) -> dict:
+        """Complete internal state, JSON-serialisable — the unit of rollback.
+
+        Deliberately not `snapshot()`. A snapshot is the checker-facing *view* of
+        the world and omits internal bookkeeping (`next_order`, source datasets
+        an agent cannot reach), so restoring one would leave the environment
+        subtly inconsistent with itself. Rollback needs everything.
+        """
+        return deepcopy(self.state)
+
+    def restore(self, checkpoint: dict) -> None:
+        self.state = deepcopy(checkpoint)
+
     @classmethod
     def _spec_args(cls, tool: str) -> list[str]:
         for spec in TOOL_SPECS[cls.domain]:
@@ -222,6 +235,13 @@ class FilesEnv(EnvBase):
 
     def snapshot(self) -> dict:
         return {"files": deepcopy(self.state["files"]), "dirs": sorted(self.state["dirs"])}
+
+    def checkpoint(self) -> dict:
+        # `dirs` is a set; sort it so the checkpoint stays JSON-serialisable.
+        return {"files": dict(self.state["files"]), "dirs": sorted(self.state["dirs"])}
+
+    def restore(self, checkpoint: dict) -> None:
+        self.state = {"files": dict(checkpoint["files"]), "dirs": set(checkpoint["dirs"])}
 
     @staticmethod
     def _parent(path: str) -> str:

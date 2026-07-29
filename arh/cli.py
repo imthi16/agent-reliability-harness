@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -23,22 +24,206 @@ def _cmd_audit(_args) -> int:
 
 
 def _cmd_run(args) -> int:
+    from arh.runner.orchestrate import projection, run_campaign
+
     config = args.config or get_settings().arh_config
     plan = PLANS[config]
     tasks = select_tasks(config)
+    out_path = Path(args.out)
+    proj = projection(config, out_path)
+
     if args.dry_run:
         print(f"{'task_id':<20} {'bucket':>6} {'steps':>5} {'tools':>5} {'paraphrases':>11}")
         for t in tasks:
             print(f"{t.task_id:<20} {t.bucket:>6} {t.min_steps:>5} "
                   f"{len(t.tool_whitelist):>5} {len(t.paraphrases):>11}")
-        episodes = len(tasks) * plan.k_runs * len(plan.temperatures)
         print(f"\n{len(tasks)} tasks selected (config={config}; full suite = {len(load_suite())} tasks)")
-        print(f"plan: K={plan.k_runs}, temperatures={list(plan.temperatures)} "
-              f"-> {episodes} baseline episodes")
+        print(f"plan: K={plan.k_runs}, temperatures={list(plan.temperatures)}")
+
+    settings = get_settings()
+    agent_model, _ = settings.models()
+    print(f"\nprovider={settings.arh_provider} model={agent_model} out={out_path}")
+    print(f"episodes: {proj['episodes_pending']} pending "
+          f"({proj['episodes_done']}/{proj['episodes_total']} already recorded)")
+    print(f"projected model calls: ~{proj['est_model_calls']} canonical-path lower bound, "
+          f"~{proj['est_model_calls_observed']} at the observed error rate")
+    print(f"budget cap: ${settings.arh_budget_usd:.2f}")
+
+    if args.dry_run:
         return 0
-    print("arh run: the episode runner lands in Phase 2; only --dry-run is available now.",
-          file=sys.stderr)
-    return 2
+    if proj["episodes_pending"] == 0:
+        print("\nnothing to do — campaign already complete.")
+        return 0
+    if not args.yes:
+        print("\nthis run spends API quota. re-run with --yes to start.", file=sys.stderr)
+        return 2
+
+    print()
+    result = run_campaign(
+        config, out_path,
+        max_episodes=args.max_episodes,
+        on_episode=lambda r: print(
+            f"  {r.task_id:<20} k{r.k_index} t{r.temperature} "
+            f"{'PASS' if r.success else 'FAIL':<4} "
+            f"{r.n_actions:>3}/{r.bucket:<3} {r.failure_mode or ''}"),
+    )
+
+    print(f"\ncompleted {result.completed} this run "
+          f"({result.succeeded} passed), {result.remaining} remaining")
+    print(f"model calls: {result.calls_made}")
+    _print_discards(result)
+    if result.stopped_on_quota:
+        print("\nSTOPPED: provider quota exhausted. No partial episode was recorded.")
+        print(f"Resume with the same command when quota resets — "
+              f"{result.remaining} episodes left.")
+        return 3
+    if result.done:
+        print("\ncampaign complete.")
+    return 0
+
+
+def _print_discards(result) -> None:
+    """Harness-caused drops are never silent — see CampaignResult.discarded."""
+    if not result.discarded:
+        return
+    print(f"\nWARNING: {result.discarded} episode(s) discarded as harness failures, "
+          f"not scored. Investigate before trusting this arm:", file=sys.stderr)
+    for reason in result.discard_reasons[:10]:
+        print(f"  {reason}", file=sys.stderr)
+
+
+def _cmd_experiment(args) -> int:
+    """Run the intervention arm, then write the paired before/after comparison.
+
+    Reads the control arm from the same JSONL the baseline campaign wrote, so a
+    comparison can only ever be made against episodes that actually exist. With
+    `--compare-only` nothing is spent: the table is recomputed from disk.
+    """
+    from arh.metrics.aggregate import compare_arms
+    from arh.runner.orchestrate import projection, run_campaign
+    from arh.runner.record import read_records
+
+    config = args.config or get_settings().arh_config
+    out_path, report_path = Path(args.out), Path(args.report)
+    settings = get_settings()
+
+    if not args.compare_only:
+        proj = projection(config, out_path, intervention=True)
+        agent_model, verifier_model = settings.models()
+        print(f"provider={settings.arh_provider} agent={agent_model} out={out_path}")
+        print(f"verifier: deterministic checks only"
+              if not args.use_verifier_model else f"verifier: {verifier_model} (rubric enabled)")
+        print(f"intervention episodes: {proj['episodes_pending']} pending "
+              f"({proj['episodes_done']}/{proj['episodes_total']} already recorded)")
+        print(f"projected model calls: ~{proj['est_model_calls']} canonical-path lower bound, "
+              f"~{proj['est_model_calls_observed']} at the observed error rate "
+              f"(rollback retries add more)")
+        print(f"budget cap: ${settings.arh_budget_usd:.2f}")
+
+        if args.dry_run:
+            return 0
+        if proj["episodes_pending"] and not args.yes:
+            print("\nthis run spends API quota. re-run with --yes to start.", file=sys.stderr)
+            return 2
+
+        if proj["episodes_pending"]:
+            print()
+            result = run_campaign(
+                config, out_path,
+                max_episodes=args.max_episodes,
+                intervention=True,
+                use_verifier_model=args.use_verifier_model,
+                on_episode=lambda r: print(
+                    f"  {r.task_id:<20} k{r.k_index} "
+                    f"{'PASS' if r.success else 'FAIL':<4} "
+                    f"{r.n_actions:>3}/{r.bucket:<3} "
+                    f"rb={r.n_rollbacks} {r.failure_mode or ''}"),
+            )
+            print(f"\ncompleted {result.completed} this run "
+                  f"({result.succeeded} passed), {result.remaining} remaining")
+            _print_discards(result)
+            if result.stopped_on_quota:
+                print("\nSTOPPED: provider quota exhausted. No partial episode was recorded.")
+                print(f"Resume with the same command when quota resets — "
+                      f"{result.remaining} episodes left.")
+
+    if not out_path.exists():
+        print(f"no episodes at {out_path}", file=sys.stderr)
+        return 2
+
+    comparison = compare_arms(read_records(out_path))
+    if comparison is None:
+        print("\nno intervention episodes recorded yet — nothing to compare.", file=sys.stderr)
+        return 2
+
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(comparison, indent=2, sort_keys=True) + "\n")
+    _print_comparison(comparison)
+    print(f"\nwrote {report_path}")
+    return 0
+
+
+def _print_comparison(c: dict) -> None:
+    before, after, delta = c["control"], c["intervention"], c["delta"]
+    print(f"\npaired cells: {c['n_paired_cells']} "
+          f"(excluded unpaired: {c['unpaired_episodes_excluded']})")
+    print(f"\n{'metric':<22} {'control':>10} {'intervention':>13} {'delta':>10}")
+    rows = [
+        ("pass^1", before["pass_1"], after["pass_1"], delta["pass_1_points"], "pts"),
+        (f"pass^{before['k_max']}", before["pass_k_max"], after["pass_k_max"],
+         delta["pass_k_max_points"], "pts"),
+        ("accuracy", before["accuracy"], after["accuracy"], delta["accuracy_points"], "pts"),
+        ("p_hat", before["p_hat"], after["p_hat"], delta["p_hat"], ""),
+        ("H50 (steps)", before["h50"], after["h50"], delta["h50"], ""),
+        ("R_Con", before["R_Con"], after["R_Con"], delta["R_Con"], ""),
+        ("R_Pred", before["R_Pred"], after["R_Pred"], delta["R_Pred"], ""),
+    ]
+    for name, b, a, d, unit in rows:
+        suffix = f" {unit}" if unit and d is not None else ""
+        print(f"{name:<22} {_fmt(b):>10} {_fmt(a):>13} "
+              f"{('null' if d is None else format(d, '+.3f')) + suffix:>10}")
+    print(f"\ncost: {_fmt(before['mean_total_tokens'])} -> "
+          f"{_fmt(after['mean_total_tokens'])} mean tokens/episode "
+          f"({'null' if delta['cost_multiple_tokens'] is None else format(delta['cost_multiple_tokens'], '.2f')}x)")
+    print(f"rollbacks: {_fmt(after['mean_rollbacks'])} per intervention episode; "
+          f"verifier model calls: {after['verifier_model_calls']}")
+    print(f"failure modes  control: {before['failure_modes'] or '{}'}")
+    print(f"failure modes      int: {after['failure_modes'] or '{}'}")
+    if not c["k_max_comparable"]:
+        print("\nWARNING: arms have different K; pass^K values are not comparable.")
+
+
+def _cmd_metrics(args) -> int:
+    from arh.metrics.aggregate import metrics_from
+
+    source, out = Path(args.source), Path(args.out)
+    if not source.exists():
+        print(f"no episodes at {source}", file=sys.stderr)
+        return 2
+
+    m = metrics_from(source, out)
+    if not m.get("n_episodes"):
+        print(f"no episodes found in {source}", file=sys.stderr)
+        return 2
+
+    head = m["headline"]
+    print(f"episodes: {m['n_episodes']} ({m['n_baseline_episodes']} baseline)")
+    print(f"pass^1 = {_fmt(head['pass_1'])}  ->  "
+          f"pass^{head['k_max']} = {_fmt(head['pass_k_max'])}"
+          + (f"  ({head['delta_points']:.1f} pts)" if head["delta_points"] is not None else ""))
+    print(f"p_hat  = {_fmt(head['p_hat'])}   H50 = "
+          f"{'n/a' if head['h50'] is None else format(head['h50'], '.1f')} steps")
+    print(f"R_Con = {_fmt(m['dimensions']['R_Con'])}  "
+          f"R_Pred = {_fmt(m['dimensions']['R_Pred'])}  "
+          f"R_Rob = {_fmt(m['dimensions']['R_Rob'])}  ->  R = {_fmt(m['R'])}")
+    for reason in m["incomplete"]:
+        print(f"  incomplete: {reason}")
+    print(f"\nwrote {out}")
+    return 0
+
+
+def _fmt(value) -> str:
+    return "null" if value is None else f"{value:.3f}"
 
 
 def _not_yet(phase: str):
@@ -55,16 +240,37 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("audit", help="summarize suite and result artifacts").set_defaults(fn=_cmd_audit)
 
-    run = sub.add_parser("run", help="run the task suite (Phase 2); --dry-run lists tasks")
+    run = sub.add_parser("run", help="run (or resume) a campaign; --dry-run to inspect")
     run.add_argument("--dry-run", action="store_true", help="list selected tasks and exit")
     run.add_argument("--config", choices=sorted(PLANS), default=None,
                      help="run config (default: ARH_CONFIG env or 'smoke')")
+    run.add_argument("--out", default="results/raw/episodes.jsonl",
+                     help="JSONL sink; existing episode_ids in it are skipped on resume")
+    run.add_argument("--max-episodes", type=int, default=None,
+                     help="cap this sitting; the rest resume on the next run")
+    run.add_argument("--yes", action="store_true", help="authorise spending API quota")
     run.set_defaults(fn=_cmd_run)
 
-    sub.add_parser("metrics", help="compute metrics from results/raw (Phase 3)").set_defaults(
-        fn=_not_yet("Phase 3"))
-    sub.add_parser("experiment", help="intervention experiment (Phase 5)").set_defaults(
-        fn=_not_yet("Phase 5"))
+    metrics = sub.add_parser("metrics", help="recompute metrics.json from raw episodes")
+    metrics.add_argument("--from", dest="source", default="results/raw",
+                         help="episode JSONL file or directory")
+    metrics.add_argument("--out", default="results/metrics.json")
+    metrics.set_defaults(fn=_cmd_metrics)
+    exp = sub.add_parser("experiment",
+                         help="run the intervention arm and compare it to the control")
+    exp.add_argument("--config", choices=sorted(PLANS), default=None)
+    exp.add_argument("--out", default="results/raw/episodes.jsonl",
+                     help="same JSONL as the baseline campaign; the control arm is read from it")
+    exp.add_argument("--report", default="results/experiment.json")
+    exp.add_argument("--max-episodes", type=int, default=None)
+    exp.add_argument("--dry-run", action="store_true")
+    exp.add_argument("--compare-only", action="store_true",
+                     help="recompute the before/after table from disk, spending nothing")
+    exp.add_argument("--use-verifier-model", action="store_true",
+                     help="enable the judgment-based rubric (one VERIFIER_MODEL call per step)")
+    exp.add_argument("--yes", action="store_true", help="authorise spending API quota")
+    exp.set_defaults(fn=_cmd_experiment)
+
     sub.add_parser("report", help="plots and tables (Phase 6)").set_defaults(
         fn=_not_yet("Phase 6"))
 

@@ -1,0 +1,66 @@
+"""Provider-agnostic model construction.
+
+The only place a chat client is built. Swapping providers is an env var
+(`ARH_PROVIDER`), which is what kept the Anthropic->Gemini move from touching
+the agent loop, the runner, or any metric.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from langchain_core.rate_limiters import InMemoryRateLimiter
+
+from arh.config import (
+    MAX_PROVIDER_RETRIES,
+    REQUESTS_PER_SECOND,
+    THINKING_LEVEL,
+    get_settings,
+)
+
+# Shared across every model built in this process, so concurrent episodes throttle
+# against one budget rather than each pacing itself into a collective overrun.
+_RATE_LIMITER = InMemoryRateLimiter(
+    requests_per_second=REQUESTS_PER_SECOND,
+    check_every_n_seconds=0.1,
+    max_bucket_size=1,          # no bursting: a burst is what trips the per-minute cap
+)
+
+
+def make_model(temperature: float, *, role: str = "agent") -> Any:
+    """Build the agent-under-test (or the Phase-5 verifier) for one episode.
+
+    `temperature` is the T0/T7 condition and must actually take effect — see
+    the model-choice note in CLAUDE.md; a model that ignores it collapses the
+    two conditions into one.
+    """
+    settings = get_settings()
+    agent_model, verifier_model = settings.models()
+    model_name = agent_model if role == "agent" else verifier_model
+
+    if settings.arh_provider == "google":
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        # Sequential tool use is requested in the system prompt rather than through a
+        # client flag — the Gemini API has no equivalent of disable_parallel_tool_use.
+        # The graph handles multi-call turns correctly regardless; see tool_node.
+        return ChatGoogleGenerativeAI(
+            model=model_name,
+            temperature=temperature,
+            thinking_level=THINKING_LEVEL,
+            rate_limiter=_RATE_LIMITER,
+            max_retries=MAX_PROVIDER_RETRIES,
+        )
+
+    if settings.arh_provider == "anthropic":
+        from langchain_anthropic import ChatAnthropic
+
+        return ChatAnthropic(
+            model=model_name,
+            temperature=temperature,
+            max_tokens=4096,
+            rate_limiter=_RATE_LIMITER,
+            max_retries=MAX_PROVIDER_RETRIES,
+        )
+
+    raise ValueError(f"unknown provider {settings.arh_provider!r}")

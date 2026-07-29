@@ -1,0 +1,222 @@
+"""Campaign orchestration: K runs x tasks x conditions, resumable and quota-aware.
+
+Two invariants drive the design.
+
+1. **A harness failure is never recorded as an agent outcome.** An episode that
+   died on a quota or transport error tells us nothing about reliability; if it
+   were written to the dataset as `success=False` it would depress pass^k and
+   the horizon fit with failures the agent did not cause. Such episodes are
+   discarded and the campaign stops.
+
+2. **Progress is durable.** Free-tier quota is exhausted long before a campaign
+   completes, so "run until quota runs out, resume tomorrow" is the normal path,
+   not an error path. Completed episode ids are read back from the JSONL, so a
+   resumed run re-spends nothing.
+"""
+
+from __future__ import annotations
+
+import itertools
+import os
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterator
+
+from arh.agent.models import make_model
+from arh.config import OBSERVED_CALL_MULTIPLIER, PLANS, get_settings
+from arh.runner.episode import episode_id, run_episode
+from arh.runner.record import EpisodeRecord, EpisodeWriter
+from arh.tasks import select_tasks
+from arh.tasks.schema import Task
+
+QUOTA_MARKERS = ("RESOURCE_EXHAUSTED", "429", "quota", "rate limit")
+
+
+def is_quota_error(detail: str | None) -> bool:
+    """Distinguish 'we ran out of allowance' from 'the agent failed'."""
+    if not detail:
+        return False
+    lowered = detail.lower()
+    return any(marker.lower() in lowered for marker in QUOTA_MARKERS)
+
+
+class CampaignLocked(RuntimeError):
+    """Another campaign already owns this output file."""
+
+
+@contextmanager
+def campaign_lock(out_path: Path):
+    """Exclusive lock on a campaign's sink.
+
+    Two processes writing one JSONL each snapshot the completed set at start and
+    then redo each other's work — observed in practice, and the duplicates it
+    produces would be double-counted by pass^k.
+    """
+    lock = out_path.with_suffix(out_path.suffix + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise CampaignLocked(
+            f"{lock} exists — another campaign is running. "
+            f"If none is, delete the lock file."
+        ) from None
+    try:
+        os.write(fd, str(os.getpid()).encode())
+        os.close(fd)
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class WorkItem:
+    task: Task
+    k_index: int
+    temperature: float
+    perturbation: str = "none"
+    wording_index: int = 0
+    intervention: bool = False
+
+    @property
+    def episode_id(self) -> str:
+        return episode_id(self.task, self.k_index, self.temperature,
+                          self.perturbation, intervention=self.intervention)
+
+    @property
+    def est_calls(self) -> int:
+        """Model calls if the agent walks the canonical path: actions + answer + confidence."""
+        return self.task.bucket + 2
+
+
+def plan_campaign(config: str, *, perturbations: tuple[str, ...] = ("none",),
+                  intervention: bool = False) -> list[WorkItem]:
+    """Every episode a named config implies, in a stable order.
+
+    `intervention=True` plans the treated arm over the *same* tasks, seeds, K and
+    temperatures as the control, which is what makes the two arms pairable in
+    `metrics.aggregate.compare_arms`.
+    """
+    plan = PLANS[config]
+    items: list[WorkItem] = []
+    for task, k, temp, pert in itertools.product(
+        select_tasks(config), range(plan.k_runs), plan.temperatures, perturbations
+    ):
+        # R_prompt cycles the three committed paraphrases across the K repeats
+        wording = (k % 3) + 1 if pert == "prompt" else 0
+        items.append(WorkItem(task, k, temp, pert, wording, intervention))
+    return items
+
+
+@dataclass
+class CampaignResult:
+    completed: int = 0
+    skipped: int = 0
+    succeeded: int = 0
+    calls_made: int = 0
+    cost_usd: float = 0.0
+    stopped_on_quota: bool = False
+    remaining: int = 0
+    # Harness-caused episodes that were dropped rather than scored. Counted and
+    # surfaced because a silent discard is how a systematic defect hides: a bug
+    # that only crashes long or floundering episodes would quietly remove exactly
+    # those from the dataset and improve every metric.
+    discarded: int = 0
+    discard_reasons: list[str] = field(default_factory=list)
+
+    @property
+    def done(self) -> bool:
+        return self.remaining == 0
+
+
+def run_campaign(
+    config: str,
+    out_path: Path,
+    *,
+    perturbations: tuple[str, ...] = ("none",),
+    max_episodes: int | None = None,
+    on_episode: Callable[[EpisodeRecord], None] | None = None,
+    intervention: bool = False,
+    use_verifier_model: bool = False,
+) -> CampaignResult:
+    """Run (or resume) a campaign, stopping cleanly when quota is exhausted.
+
+    `max_episodes` bounds a single sitting; the rest resume on the next call.
+    """
+    settings = get_settings()
+    writer = EpisodeWriter(out_path)
+
+    with campaign_lock(out_path):
+        return _run_locked(config, writer, out_path, perturbations, max_episodes,
+                           on_episode, settings, intervention, use_verifier_model)
+
+
+def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episode,
+                settings, intervention=False, use_verifier_model=False) -> CampaignResult:
+    done_ids = writer.completed_ids()
+    items = plan_campaign(config, perturbations=perturbations, intervention=intervention)
+    pending = [w for w in items if w.episode_id not in done_ids]
+    result = CampaignResult(skipped=len(items) - len(pending), remaining=len(pending))
+
+    budget = settings.arh_budget_usd
+    # Built once, not per episode: the verifier shares the process-wide rate
+    # limiter, and its calls come out of the same provider quota as the agent's.
+    verifier = make_model(0.0, role="verifier") if (intervention and use_verifier_model) else None
+
+    for item in pending[:max_episodes] if max_episodes else pending:
+        record = run_episode(
+            item.task,
+            make_model(item.temperature),
+            k_index=item.k_index,
+            temperature=item.temperature,
+            perturbation=item.perturbation,
+            wording_index=item.wording_index,
+            intervention=item.intervention,
+            verifier_model=verifier,
+        )
+
+        if record.failure_mode == "provider_error":
+            if is_quota_error(record.error_detail):
+                # Not an agent outcome. Discard and stop — the dataset stays clean
+                # and the next run picks up exactly here.
+                result.stopped_on_quota = True
+                break
+            # A non-quota provider error is still not the agent's fault; skip it
+            # rather than scoring it, but keep going — and say so.
+            result.calls_made += record.api_calls
+            result.discarded += 1
+            result.discard_reasons.append(f"{item.episode_id}: {record.error_detail}")
+            continue
+
+        writer.append(record)
+        result.completed += 1
+        result.remaining -= 1
+        result.succeeded += int(record.success)
+        result.calls_made += record.api_calls
+        result.cost_usd += record.cost_usd or 0.0
+        if on_episode:
+            on_episode(record)
+
+        if record.cost_usd is not None and result.cost_usd > budget:
+            break   # hard cost cap; unpriced models are bounded by quota instead
+
+    return result
+
+
+def projection(config: str, out_path: Path,
+               perturbations: tuple[str, ...] = ("none",),
+               intervention: bool = False) -> dict:
+    """What a campaign would cost before it is authorised to spend anything."""
+    items = plan_campaign(config, perturbations=perturbations, intervention=intervention)
+    done = EpisodeWriter(out_path).completed_ids()
+    pending = [w for w in items if w.episode_id not in done]
+    canonical = sum(w.est_calls for w in pending)
+    return {
+        "episodes_total": len(items),
+        "episodes_done": len(items) - len(pending),
+        "episodes_pending": len(pending),
+        "est_model_calls": canonical,                       # lower bound
+        "est_model_calls_observed": int(canonical * OBSERVED_CALL_MULTIPLIER),
+        "buckets": sorted({w.task.bucket for w in items}),
+    }

@@ -7,6 +7,7 @@ dependencies = [
     "langgraph>=1.2,<2",
     "langchain>=1.0,<2",
     "langchain-anthropic",
+    "langchain-google-genai",
     "langgraph-checkpoint-sqlite",
     "anthropic",
     "langsmith",

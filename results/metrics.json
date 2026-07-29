@@ -1,0 +1,108 @@
+{
+  "R": 0.8689581838678069,
+  "conditions": {
+    "agent_models": [
+      "gemini-3.1-flash-lite"
+    ],
+    "perturbations": [
+      "none"
+    ],
+    "provider": [
+      "google"
+    ],
+    "temperatures": [
+      0.7
+    ],
+    "thinking_levels": [
+      "low"
+    ]
+  },
+  "consistency": {
+    "C_conf": 0.8464817248906141,
+    "C_out": 0.5,
+    "C_res": 0.855576899002341,
+    "C_traj_d": 0.8823012204141997,
+    "C_traj_s": 0.8340431879948009,
+    "R_Con": 0.7379163677356138
+  },
+  "dimensions": {
+    "R_Con": 0.7379163677356138,
+    "R_Pred": 1.0,
+    "R_Rob": null
+  },
+  "generated_at": "2026-07-29T11:37:19.260694+00:00",
+  "git_sha": "5243b71",
+  "headline": {
+    "delta_points": 0.0,
+    "h50": 444.74401906639173,
+    "k_max": 1,
+    "p_hat": 0.9984426832384248,
+    "pass_1": 0.9166666666666666,
+    "pass_k_max": 0.9166666666666666
+  },
+  "horizon": {
+    "fit": {
+      "buckets": [
+        5,
+        10,
+        20,
+        40
+      ],
+      "excluded_buckets": [],
+      "h50": 444.74401906639173,
+      "observed": [
+        0.9166666666666666,
+        0.75,
+        1.0,
+        1.0
+      ],
+      "p_hat": 0.9984426832384248,
+      "predicted": [
+        0.9922376308078835,
+        0.9845355159912418,
+        0.9693101822481406,
+        0.9395622294099236
+      ],
+      "r_squared": -0.5420137636267597
+    },
+    "s_by_bucket": {
+      "10": 0.75,
+      "20": 1.0,
+      "40": 1.0,
+      "5": 0.9166666666666666
+    },
+    "variance_by_bucket": {
+      "10": 0.0,
+      "20": 0.0,
+      "40": 0.0,
+      "5": 0.020833333333333336
+    }
+  },
+  "incomplete": [
+    "R_Rob: not computable from the episodes present"
+  ],
+  "intervention": null,
+  "langsmith_projects": [],
+  "n_baseline_episodes": 16,
+  "n_episodes": 16,
+  "pass_k": {
+    "1": 0.9166666666666666
+  },
+  "predictability": {
+    "P_auroc": 1.0,
+    "P_brier": 1.0,
+    "P_cal": 1.0,
+    "R_Pred": 1.0,
+    "n_scored": 15,
+    "n_unscored": 1
+  },
+  "robustness": {
+    "R_Rob": null,
+    "R_fault": null,
+    "R_fault_detail": null,
+    "R_prompt": null,
+    "R_prompt_detail": null,
+    "R_struct": null,
+    "R_struct_detail": null
+  }
+}

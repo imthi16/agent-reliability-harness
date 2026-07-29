@@ -1,0 +1,258 @@
+"""Dimension scores, the overall R, and the metrics.json writer.
+
+    R = (R_Con + R_Pred + R_Rob) / 3
+
+Every slot that could not be computed is `null` with a reason recorded beside
+it. A missing measurement is never filled with a default: CLAUDE.md forbids
+estimated metric values, and a fabricated slot would propagate into R.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+from arh.metrics.consistency import consistency_profile
+from arh.metrics.horizon import fit_horizon, variance_by_bucket
+from arh.metrics.pass_k import pass_1_by_bucket, pass_k_curve, successes_by_task
+from arh.metrics.predictability import predictability_profile
+from arh.metrics.robustness import robustness_profile
+from arh.runner.record import EpisodeRecord, git_sha, read_records
+
+TIER1_FIELDS = ("pass_k", "horizon", "R_Con", "R_Pred", "R")
+
+
+def compute_metrics(records: Iterable[EpisodeRecord]) -> dict:
+    """The full 12-slot profile, computed from episode records alone."""
+    records = list(records)
+    if not records:
+        return {"error": "no episodes", "n_episodes": 0}
+
+    # The reliability profile describes the unperturbed agent *without* the
+    # intervention; perturbed arms exist only to be compared against it inside
+    # the robustness dimension, and intervention episodes are a separate arm
+    # reported by compare_arms(). Letting them in here would quietly mix the
+    # before and after populations into one headline pass^k.
+    baseline = [r for r in records if r.perturbation == "none" and not r.intervention]
+    scored = baseline or records
+
+    curve = pass_k_curve(scored)
+    s_by_bucket = pass_1_by_bucket(scored)
+    fit = fit_horizon(s_by_bucket)
+
+    per_task_p = {}
+    for task_id, outcomes in successes_by_task(scored).items():
+        bucket = next(r.bucket for r in scored if r.task_id == task_id)
+        per_task_p[task_id] = (bucket, sum(outcomes) / len(outcomes))
+
+    consistency = consistency_profile(scored)
+    predictability = predictability_profile(scored)
+    robustness = robustness_profile(records)
+
+    dims = {
+        "R_Con": consistency["R_Con"],
+        "R_Pred": predictability["R_Pred"],
+        "R_Rob": robustness["R_Rob"],
+    }
+    available = [v for v in dims.values() if v is not None]
+    overall = sum(available) / len(available) if available else None
+
+    ks = sorted(curve)
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "git_sha": git_sha(),
+        "n_episodes": len(records),
+        "n_baseline_episodes": len(baseline),
+        "conditions": {
+            "provider": sorted({r.provider for r in records}),
+            "agent_models": sorted({r.agent_model for r in records}),
+            "temperatures": sorted({r.temperature for r in records}),
+            "thinking_levels": sorted({r.thinking_level for r in records}),
+            "perturbations": sorted({r.perturbation for r in records}),
+        },
+        "langsmith_projects": sorted(
+            {r.langsmith_project for r in records if r.langsmith_project}
+        ),
+        "pass_k": {str(k): curve[k] for k in ks},
+        "headline": {
+            "pass_1": curve.get(1),
+            "pass_k_max": curve.get(ks[-1]) if ks else None,
+            "k_max": ks[-1] if ks else None,
+            "delta_points": (
+                None if not ks or curve.get(1) is None
+                else (curve[1] - curve[ks[-1]]) * 100
+            ),
+            "p_hat": fit.p_hat,
+            "h50": fit.h50,
+        },
+        "horizon": {
+            "s_by_bucket": {str(b): s for b, s in s_by_bucket.items()},
+            "fit": fit.as_dict(),
+            "variance_by_bucket": {
+                str(b): v for b, v in variance_by_bucket(per_task_p).items()
+            },
+        },
+        "consistency": consistency,
+        "predictability": predictability,
+        "robustness": robustness,
+        "dimensions": dims,
+        "R": overall,
+        "intervention": compare_arms(records),   # None until Phase 5 has run
+        "incomplete": _incomplete(dims, curve, fit),
+    }
+
+
+def _cell(record: EpisodeRecord) -> tuple:
+    """The comparison unit: everything about a run except which arm it is in."""
+    return (record.task_id, record.k_index, record.temperature, record.perturbation)
+
+
+def _arm_profile(records: list[EpisodeRecord]) -> dict:
+    """The slots the before/after table needs, for one arm."""
+    curve = pass_k_curve(records)
+    ks = sorted(curve)
+    s_by_bucket = pass_1_by_bucket(records)
+    fit = fit_horizon(s_by_bucket)
+    consistency = consistency_profile(records)
+    predictability = predictability_profile(records)
+
+    def mean(attr: str) -> float | None:
+        values = [getattr(r, attr) for r in records if getattr(r, attr) is not None]
+        return sum(values) / len(values) if values else None
+
+    return {
+        "n_episodes": len(records),
+        "accuracy": sum(r.success for r in records) / len(records) if records else None,
+        "pass_k": {str(k): curve[k] for k in ks},
+        "pass_1": curve.get(1),
+        "pass_k_max": curve.get(ks[-1]) if ks else None,
+        "k_max": ks[-1] if ks else None,
+        "s_by_bucket": {str(b): s for b, s in s_by_bucket.items()},
+        "p_hat": fit.p_hat,
+        "h50": fit.h50,
+        "R_Con": consistency["R_Con"],
+        "R_Pred": predictability["R_Pred"],
+        # Cost is carried in tokens and calls as well as dollars: the Gemini
+        # models have no verified price, so cost_usd is None and an
+        # overhead figure quoted only in dollars would be null exactly when
+        # the experiment needs it.
+        "mean_api_calls": mean("api_calls"),
+        "mean_n_actions": mean("n_actions"),
+        "mean_total_tokens": (
+            None if not records
+            else sum(r.input_tokens + r.output_tokens for r in records) / len(records)
+        ),
+        "mean_wall_time_s": mean("wall_time_s"),
+        "mean_cost_usd": mean("cost_usd"),
+        "mean_rollbacks": mean("n_rollbacks"),
+        "verifier_model_calls": sum(r.n_verifier_model_calls for r in records),
+        "failure_modes": _failure_modes(records),
+    }
+
+
+def _failure_modes(records: list[EpisodeRecord]) -> dict[str, int]:
+    counts: dict[str, int] = defaultdict(int)
+    for r in records:
+        if not r.success:
+            counts[r.failure_mode or "unlabelled"] += 1
+    return dict(sorted(counts.items()))
+
+
+def _ratio(after: float | None, before: float | None) -> float | None:
+    if after is None or before in (None, 0):
+        return None
+    return after / before
+
+
+def compare_arms(records: Iterable[EpisodeRecord]) -> dict | None:
+    """Control vs intervention over the cells both arms actually ran.
+
+    Returns None when no intervention episode exists — the honest answer before
+    the experiment has been run, rather than a table of zeros.
+
+    The comparison is **paired**: only (task, k, temperature, perturbation) cells
+    present in both arms are counted. An unpaired comparison would let a
+    part-finished intervention arm that happens to cover the short buckets beat a
+    control arm covering all four, and the difference would read as an effect.
+    """
+    records = list(records)
+    control = [r for r in records if not r.intervention]
+    treated = [r for r in records if r.intervention]
+    if not treated:
+        return None
+
+    shared = {_cell(r) for r in control} & {_cell(r) for r in treated}
+    paired_control = [r for r in control if _cell(r) in shared]
+    paired_treated = [r for r in treated if _cell(r) in shared]
+
+    before = _arm_profile(paired_control)
+    after = _arm_profile(paired_treated)
+
+    deltas = {
+        "pass_1_points": _points(after["pass_1"], before["pass_1"]),
+        "pass_k_max_points": _points(after["pass_k_max"], before["pass_k_max"]),
+        "accuracy_points": _points(after["accuracy"], before["accuracy"]),
+        "p_hat": _diff(after["p_hat"], before["p_hat"]),
+        "h50": _diff(after["h50"], before["h50"]),
+        "R_Con": _diff(after["R_Con"], before["R_Con"]),
+        "R_Pred": _diff(after["R_Pred"], before["R_Pred"]),
+        "cost_multiple_tokens": _ratio(after["mean_total_tokens"], before["mean_total_tokens"]),
+        "cost_multiple_api_calls": _ratio(after["mean_api_calls"], before["mean_api_calls"]),
+        "cost_multiple_usd": _ratio(after["mean_cost_usd"], before["mean_cost_usd"]),
+    }
+
+    unpaired = {
+        "control_only": len(control) - len(paired_control),
+        "intervention_only": len(treated) - len(paired_treated),
+    }
+    return {
+        "n_paired_cells": len(shared),
+        "unpaired_episodes_excluded": unpaired,
+        "k_max_comparable": before["k_max"] == after["k_max"],
+        "control": before,
+        "intervention": after,
+        "delta": deltas,
+    }
+
+
+def _points(after: float | None, before: float | None) -> float | None:
+    if after is None or before is None:
+        return None
+    return (after - before) * 100
+
+
+def _diff(after: float | None, before: float | None) -> float | None:
+    if after is None or before is None:
+        return None
+    return after - before
+
+
+def _incomplete(dims: dict, curve: dict, fit) -> list[str]:
+    """Named reasons for every null Tier-1 slot, so gaps are legible."""
+    reasons = []
+    if not curve:
+        reasons.append("pass_k: no task has a complete run set")
+    if fit.p_hat is None:
+        reasons.append("horizon: no bucket has s(B) > 0, log-fit not identifiable")
+    elif fit.excluded_buckets:
+        reasons.append(
+            f"horizon: buckets {fit.excluded_buckets} floored at s(B)=0 and excluded")
+    for name, value in dims.items():
+        if value is None:
+            reasons.append(f"{name}: not computable from the episodes present")
+    return reasons
+
+
+def write_metrics(records: Iterable[EpisodeRecord], out_path: Path) -> dict:
+    metrics = compute_metrics(records)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(metrics, indent=2, sort_keys=True) + "\n")
+    return metrics
+
+
+def metrics_from(source: Path, out_path: Path) -> dict:
+    """`arh metrics --from results/raw/` — recompute everything from raw episodes."""
+    return write_metrics(read_records(source), out_path)

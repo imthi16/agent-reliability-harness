@@ -1,0 +1,206 @@
+"""Campaign orchestration: planning, resumability, and quota handling.
+
+The load-bearing test here is that a quota failure never reaches the dataset.
+A harness failure recorded as `success=False` would depress pass^k and the
+horizon fit with failures the agent never caused — an error that is invisible
+in the output and fatal to the finding.
+"""
+
+import pytest
+
+from arh.config import PLANS
+from arh.runner.orchestrate import (
+    is_quota_error,
+    plan_campaign,
+    projection,
+    run_campaign,
+)
+from arh.runner.record import EpisodeWriter, read_records
+
+
+# ------------------------------------------------------------------ planning
+
+
+def test_smoke_plan_matches_the_config():
+    plan, items = PLANS["smoke"], plan_campaign("smoke")
+    assert len(items) == 12 * plan.k_runs * len(plan.temperatures) == 48
+    assert len({w.episode_id for w in items}) == len(items), "episode_ids must be unique"
+    assert {w.task.bucket for w in items} == {5, 10, 20, 40}
+
+
+def test_full_plan_covers_both_temperatures():
+    items = plan_campaign("full")
+    assert len(items) == 36 * 8 * 2 == 576
+    assert {w.temperature for w in items} == {0.0, 0.7}
+
+
+def test_prompt_perturbation_cycles_committed_paraphrases():
+    items = plan_campaign("smoke", perturbations=("prompt",))
+    assert {w.wording_index for w in items} == {1, 2, 3}
+    assert all(w.wording_index == 0 for w in plan_campaign("smoke"))
+
+
+def test_projection_is_a_lower_bound_not_a_guess(tmp_path):
+    proj = projection("smoke", tmp_path / "none.jsonl")
+    assert proj["episodes_pending"] == 48
+    # canonical path only: bucket actions + final answer + confidence turn
+    assert proj["est_model_calls"] == sum(w.task.bucket + 2 for w in plan_campaign("smoke"))
+
+
+# ------------------------------------------------------------------ quota classification
+
+
+@pytest.mark.parametrize("detail", [
+    "ChatGoogleGenerativeAIError: 429 RESOURCE_EXHAUSTED. quota exceeded",
+    "RateLimitError: rate limit reached",
+    "429 Too Many Requests",
+])
+def test_quota_errors_are_recognised(detail):
+    assert is_quota_error(detail) is True
+
+
+@pytest.mark.parametrize("detail", [
+    None, "", "ValueError: no such table 'g1a'", "TimeoutError: node timed out",
+])
+def test_non_quota_failures_are_not_mistaken_for_quota(detail):
+    assert is_quota_error(detail) is False
+
+
+# ------------------------------------------------------------------ execution
+
+
+class _StubEpisode:
+    """Stands in for run_episode so the campaign is testable without a provider."""
+
+    def __init__(self, *, fail_at=None, error_detail=None):
+        self.fail_at, self.error_detail = fail_at, error_detail
+        self.calls = 0
+
+    def __call__(self, task, model, **kw):
+        from arh.runner.record import EpisodeRecord
+        self.calls += 1
+        quota = self.fail_at is not None and self.calls > self.fail_at
+        return EpisodeRecord(
+            episode_id=f"{task.task_id}|k{kw['k_index']}|t{kw['temperature']}"
+                       f"|{kw['perturbation']}|base",
+            task_id=task.task_id, domain=task.domain, bucket=task.bucket,
+            variant=task.variant, seed=task.seed, k_index=kw["k_index"],
+            temperature=kw["temperature"], perturbation=kw["perturbation"],
+            success=not quota, api_calls=3,
+            failure_mode="provider_error" if quota else None,
+            error_detail=self.error_detail if quota else None,
+        )
+
+
+@pytest.fixture
+def patched(monkeypatch):
+    def _apply(stub):
+        monkeypatch.setattr("arh.runner.orchestrate.run_episode", stub)
+        monkeypatch.setattr("arh.runner.orchestrate.make_model", lambda *a, **k: object())
+        return stub
+    return _apply
+
+
+def test_quota_failure_is_never_written_to_the_dataset(tmp_path, patched):
+    """The invariant: harness failures must not become agent outcomes."""
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubEpisode(fail_at=5, error_detail="429 RESOURCE_EXHAUSTED quota exceeded"))
+
+    result = run_campaign("smoke", out)
+
+    assert result.stopped_on_quota is True
+    assert result.completed == 5
+    records = read_records(out)
+    assert len(records) == 5
+    assert all(r.failure_mode != "provider_error" for r in records)
+    assert all(r.success for r in records), "no failed episode should have been invented"
+
+
+def test_campaign_resumes_without_respending(tmp_path, patched):
+    out = tmp_path / "episodes.jsonl"
+    stub = patched(_StubEpisode(fail_at=5, error_detail="429 quota"))
+    first = run_campaign("smoke", out)
+    assert first.completed == 5
+
+    stub2 = patched(_StubEpisode())          # quota restored
+    second = run_campaign("smoke", out, max_episodes=10)
+
+    assert second.skipped == 5, "already-recorded episodes must not be re-run"
+    assert second.completed == 10
+    assert stub2.calls == 10
+    assert len({r.episode_id for r in read_records(out)}) == 15
+
+
+def test_completed_campaign_is_a_no_op(tmp_path, patched):
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubEpisode())
+    run_campaign("smoke", out)
+    again = run_campaign("smoke", out)
+    assert again.completed == 0 and again.skipped == 48 and again.done
+
+
+def test_max_episodes_bounds_a_single_sitting(tmp_path, patched):
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubEpisode())
+    result = run_campaign("smoke", out, max_episodes=7)
+    assert result.completed == 7
+    assert result.remaining == 41
+    assert not result.done
+
+
+def test_non_quota_provider_error_is_skipped_not_scored(tmp_path, patched):
+    """A transport blip is not evidence about the agent either."""
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubEpisode(fail_at=3, error_detail="SSLError: handshake failed"))
+    result = run_campaign("smoke", out, max_episodes=6)
+
+    assert result.stopped_on_quota is False
+    assert result.completed == 3, "only the clean episodes are recorded"
+    assert len(read_records(out)) == 3
+
+
+def test_discarded_episodes_are_counted_and_named(tmp_path, patched):
+    """A silent discard is how a systematic harness defect hides.
+
+    If a bug only crashed long or floundering episodes, dropping them without a
+    word would remove exactly the failures from the dataset and improve every
+    metric — so the count and the reasons are part of the result.
+    """
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubEpisode(fail_at=2, error_detail="SSLError: handshake failed"))
+    result = run_campaign("smoke", out, max_episodes=5)
+
+    assert result.discarded == 3
+    assert len(result.discard_reasons) == 3
+    assert all("SSLError" in r for r in result.discard_reasons)
+    assert result.completed == 2
+
+
+# ------------------------------------------------------------------ concurrency
+
+
+def test_lock_prevents_two_campaigns_racing_one_file(tmp_path):
+    """Two concurrent campaigns each snapshot completed_ids and redo each other's work."""
+    from arh.runner.orchestrate import CampaignLocked, campaign_lock
+
+    out = tmp_path / "episodes.jsonl"
+    with campaign_lock(out):
+        with pytest.raises(CampaignLocked):
+            with campaign_lock(out):
+                pass
+    with campaign_lock(out):        # released after the first block exits
+        pass
+
+
+def test_duplicate_episode_ids_are_collapsed_on_read(tmp_path, patched):
+    """A duplicate would be double-counted by pass^k and every consistency metric."""
+    from arh.runner.record import read_records
+
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubEpisode())
+    run_campaign("smoke", out, max_episodes=3)
+    raw_lines = out.read_text().strip().split("\n")
+    out.write_text("\n".join(raw_lines + raw_lines) + "\n")   # simulate the race
+
+    assert len(read_records(out, dedupe=False)) == 6
+    assert len(read_records(out)) == 3

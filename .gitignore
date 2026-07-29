@@ -8,6 +8,7 @@ __pycache__/
 # results/ is gitignored except metrics.json, plots, and one committed sample episode
 results/*
 !results/metrics.json
+!results/experiment.json
 !results/plots/
 !results/plots/**
 !results/raw/

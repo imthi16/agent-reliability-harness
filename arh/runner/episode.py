@@ -1,0 +1,211 @@
+"""Run one (task, seed, condition) -> EpisodeRecord.
+
+The single place an episode's outcome is decided. Success is the task's own
+deterministic checker over the final environment snapshot — never a model
+judgement, never a heuristic over the transcript.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from typing import Any
+
+from arh.agent import confidence as confidence_mod
+from arh.agent.graph import StepRecorder, build_agent, initial_messages, langchain_tools
+from arh.agent.tools import make_env
+from arh.config import MAX_STEP_FACTOR, PARALLEL_TOOL_CALLS, THINKING_LEVEL, get_settings
+from arh.intervention.checkpointer import EpisodeCheckpointer
+from arh.intervention.rollback import RollbackPolicy
+from arh.intervention.verifier import StepVerifier
+from arh.runner.record import EpisodeRecord, StepRecord
+from arh.tasks.perturb.faults import FaultyEnv
+from arh.tasks.schema import Task
+
+PRICES_USD_PER_MTOK: dict[str, tuple[float, float]] = {
+    # (input, output). Anthropic figures are from the published price list.
+    "claude-haiku-4-5-20251001": (1.00, 5.00),
+    "claude-sonnet-4-6": (3.00, 15.00),
+    # Gemini prices are deliberately absent until verified against
+    # ai.google.dev/pricing. An unpriced model records cost_usd=None rather
+    # than a guess — CLAUDE.md forbids estimated metric values, and cost feeds
+    # C_res. Token counts are always recorded, so cost is recomputable later.
+}
+
+
+def cost_usd(model: str, input_tokens: int, output_tokens: int) -> float | None:
+    price = PRICES_USD_PER_MTOK.get(model)
+    if price is None:
+        return None
+    return (input_tokens * price[0] + output_tokens * price[1]) / 1_000_000
+
+
+def episode_id(task: Task, k_index: int, temperature: float,
+               perturbation: str, intervention: bool) -> str:
+    """Deterministic id, so a resumed campaign can skip completed work."""
+    return (f"{task.task_id}|k{k_index}|t{temperature}|{perturbation}"
+            f"|{'iv' if intervention else 'base'}")
+
+
+def episode_seed(task: Task, k_index: int) -> int:
+    """Environment seed. Constant across k so repeats differ only by sampling."""
+    return task.seed
+
+
+def run_episode(
+    task: Task,
+    model: Any,
+    *,
+    k_index: int = 0,
+    temperature: float = 0.7,
+    perturbation: str = "none",
+    wording_index: int = 0,
+    intervention: bool = False,
+    obs_format: str = "json",
+    elicit_confidence: bool = True,
+    verifier_model: Any | None = None,
+    checkpoint_db: Any | None = None,
+) -> EpisodeRecord:
+    """Execute one episode end to end and return its record.
+
+    `model` is any object exposing `.invoke(messages) -> AIMessage`; tools are
+    bound here so the caller cannot forget the task's whitelist.
+
+    `intervention=True` adds the Phase-5 checkpoint/rollback policy. Everything
+    else about the episode — env, seed, instruction, step budget, model — is held
+    identical, so the arms differ only by the intervention. `verifier_model`
+    enables the verifier's judgment-based rubric; without it verification is
+    entirely deterministic and costs no extra model calls.
+    """
+    settings = get_settings()
+    agent_model, _ = settings.models()
+
+    seed = episode_seed(task, k_index)
+    base_env = make_env(task.domain, seed)
+    env = FaultyEnv(base_env, episode_seed=seed) if perturbation == "fault" else base_env
+
+    instruction = (task.paraphrases[wording_index - 1] if perturbation == "prompt"
+                   and 1 <= wording_index <= len(task.paraphrases) else task.instruction)
+
+    bound = model.bind_tools(langchain_tools(task.domain)) if hasattr(model, "bind_tools") else model
+    recorder = StepRecorder()
+    max_steps = int(MAX_STEP_FACTOR * task.bucket)
+
+    eid = episode_id(task, k_index, temperature, perturbation, intervention)
+    policy = None
+    checkpointer = None
+    if intervention:
+        # The verifier is constructed from the domain and the instruction the
+        # agent was given — never from `task`. It must not be able to read
+        # task.solution / task.checker / task.min_steps, or it becomes an oracle
+        # and the measured gain is meaningless. See intervention/verifier.py.
+        verifier = StepVerifier(
+            task.domain, instruction,
+            model=verifier_model, use_model=verifier_model is not None,
+        )
+        checkpointer = EpisodeCheckpointer(eid, checkpoint_db)
+        policy = RollbackPolicy(env, verifier, checkpointer)
+
+    graph = build_agent(
+        bound, env,
+        domain=task.domain,
+        max_steps=max_steps,
+        recorder=recorder,
+        obs_format=obs_format,
+        fault_env=(perturbation == "fault"),
+        intervention=policy,
+    )
+
+    # LangGraph's recursion limit counts *node visits*, not agent steps, so it has
+    # to scale with the nodes per step: agent -> tools (-> verify). Sizing it for
+    # the control arm and reusing it for the intervention arm silently converts a
+    # step-limit failure into a GraphRecursionError, which `run_episode` labels
+    # `provider_error` and the orchestrator then *discards* — dropping precisely
+    # the floundering episodes from the treated arm and flattering the
+    # intervention. Bounded by max_steps+1 agent visits (see `route`), plus slack.
+    nodes_per_step = 3 if policy is not None else 2
+    recursion_limit = nodes_per_step * (max_steps + 2) + 10
+
+    started = time.perf_counter()
+    failure_mode = None
+    error_detail: str | None = None
+    final_state: dict | None = None
+    try:
+        final_state = graph.invoke(
+            {"messages": initial_messages(task, instruction, obs_format), "n_calls": 0},
+            {"recursion_limit": recursion_limit},
+        )
+    except Exception as exc:                      # provider outage, transport error
+        failure_mode = "provider_error"
+        error_detail = f"{type(exc).__name__}: {exc}"
+        recorder.close_step(ok=False, error=error_detail)
+
+    recorder.flush()                              # keep the tokens of an unexecuted last call
+    wall_time_s = time.perf_counter() - started
+    snapshot = env.snapshot()
+    success = task.checker.check(snapshot) and failure_mode is None
+    checker_failures = [] if success else task.checker.failures(snapshot)
+
+    if failure_mode is None and not success:
+        if policy is not None and policy.exhausted:
+            # Checked before step_limit: retries are spent from the same budget,
+            # so an exhausted episode is usually also at the limit, and the
+            # verifier is the more specific cause.
+            failure_mode = "verifier_exhausted"
+        elif recorder.n_model_calls >= max_steps:
+            failure_mode = "step_limit"
+        elif not recorder.steps or all(s.tool is None for s in recorder.steps):
+            failure_mode = "no_tool_calls"
+        else:
+            failure_mode = "checker_failed"
+
+    steps: list[StepRecord] = list(recorder.steps)
+    c_i = None
+    if elicit_confidence and final_state is not None:
+        try:
+            c_i, reply = confidence_mod.elicit(bound, final_state["messages"])
+            usage = reply.usage_metadata or {}
+            steps.append(StepRecord(
+                index=len(steps), tool=None, args_hash=None, ok=True,
+                input_tokens=usage.get("input_tokens", 0),
+                output_tokens=usage.get("output_tokens", 0),
+                reasoning_tokens=(usage.get("output_token_details") or {}).get("reasoning", 0),
+            ))
+        except Exception:                          # confidence is diagnostic, not the outcome
+            c_i = None
+
+    totals_in = sum(s.input_tokens for s in steps)
+    totals_out = sum(s.output_tokens for s in steps)
+
+    stats = policy.stats if policy is not None else None
+    if checkpointer is not None:
+        checkpointer.close()
+
+    return EpisodeRecord.from_steps(
+        steps,
+        episode_id=eid,
+        task_id=task.task_id,
+        domain=task.domain,
+        bucket=task.bucket,
+        variant=task.variant,
+        seed=seed,
+        k_index=k_index,
+        temperature=temperature,
+        perturbation=perturbation,
+        wording_index=wording_index,
+        intervention=intervention,
+        provider=settings.arh_provider,
+        agent_model=agent_model,
+        thinking_level=THINKING_LEVEL,
+        success=success,
+        confidence=c_i,
+        failure_mode=failure_mode,
+        checker_failures=checker_failures,
+        error_detail=error_detail,
+        wall_time_s=wall_time_s,
+        cost_usd=cost_usd(agent_model, totals_in, totals_out),
+        n_rollbacks=stats.n_rollbacks if stats else 0,
+        n_verifier_checks=stats.n_verifier_checks if stats else 0,
+        n_verifier_model_calls=stats.n_verifier_model_calls if stats else 0,
+        n_verified_steps=stats.n_verified_steps if stats else 0,
+    )
