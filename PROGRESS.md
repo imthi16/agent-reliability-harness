@@ -132,6 +132,27 @@ The intervention gates *executed steps*, so it cannot detect **premature complet
 
 Next: resume the control arm daily to 48 episodes, then run `arh experiment --config smoke --yes` on the same tasks/seeds/K and read `results/experiment.json` once. No tuning before the first read-out (EXPERIMENT.md §1).
 
+## A second API key did not unblock collection (2026-07-29)
+
+A replacement `GOOGLE_API_KEY` was supplied to get past the daily quota. It authenticates and the app loads it, but it does **not** provide a fresh pool for the agent model. The 429 names the same quota as before:
+
+```
+quotaId:     GenerateRequestsPerDayPerProjectPerModel-FreeTier
+quotaValue:  500
+quotaMetric: generativelanguage.googleapis.com/generate_content_free_tier_requests
+```
+
+The campaign collected **0 episodes**. One isolated probe with the new key did succeed just beforehand — quota accounting lag, and it consumed what was left; every call after it was refused. Worth remembering as a diagnostic trap: *a single successful call does not mean a usable pool.* Only the campaign's behaviour, or the `quotaValue`/`quotaId` in the 429, tells you.
+
+Other models on the same project **do** have available pools (`gemini-3.5-flash-lite`, `gemini-3-flash-preview` both answered). That cannot be used, for two independent reasons:
+
+1. **Mixing models invalidates `pass^k`.** All 16 recorded episodes are `gemini-3.1-flash-lite`; pooling a second model measures a blend of two agents. Restarting cleanly on another model is valid but discards those episodes and is still capped at 500/day for the new model — no faster.
+2. **The obvious substitute is disqualified anyway.** `gemini-3.5-flash-lite` **silently ignores `temperature`** — verified by sampling one prompt at T=0.0 and T=1.8 and reading LangChain's warning ("uses fixed sampling defaults; the sampling parameter(s) temperature will be ignored"). Same trap as `gemini-3.6-flash`. It would have collapsed T0 into T7 and erased the stochastic-vs-systematic split, with no error anywhere.
+
+Reason (2) is the dangerous one: that model has its own free-tier pool, which makes it exactly what someone reaches for when quota bites. `TEMPERATURE_IGNORING_MODELS` in `config.py` is now an explicit trap list and `tests/test_config.py` fails if any entry becomes the agent model. The list is verified against the live API, not assumed.
+
+Net: the free-tier daily ceiling is the binding constraint and a second key on the same project does not move it. The only levers remain waiting for the reset (automated) or enabling billing.
+
 ## Dress rehearsal of the completed study (2026-07-29)
 
 Nothing downstream had ever executed on a *complete* dataset. `R_Rob`, the paired intervention comparison, `pass^k` at full K, the intervention figure and the README headline-with-a-real-collapse were all unexercised code paths waiting at the finish line. So all four arms (192 episodes) were generated with the replay agent **in the scratch directory only** and pushed through `arh metrics` → `arh report` → `--inject`.

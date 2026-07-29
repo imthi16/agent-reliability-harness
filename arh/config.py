@@ -53,6 +53,23 @@ PROVIDER_MODELS: dict[str, tuple[str, str]] = {
     "anthropic": ("claude-haiku-4-5-20251001", "claude-sonnet-4-6"),
 }
 
+# Models that accept `temperature` and silently discard it. Using one as the agent
+# under test collapses the T0 condition into T7 and erases the
+# stochastic-vs-systematic split the whole study rests on — and nothing errors:
+# the API returns 200 and only a LangChain UserWarning ("uses fixed sampling
+# defaults; the sampling parameter(s) temperature will be ignored") reveals it.
+#
+# Each entry was verified against the live API by sampling one prompt at T=0.0 and
+# T=1.8. `gemini-3.5-flash-lite` was added 2026-07-29: it has its own free-tier
+# daily pool, which makes it precisely the model one reaches for when the agent
+# model's quota is exhausted, and switching to it would have invalidated both
+# sampling conditions without a single error. `tests/test_config.py` fails if any
+# of these becomes the agent model.
+TEMPERATURE_IGNORING_MODELS: tuple[str, ...] = (
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+)
+
 # Free-tier Gemini allows 20 requests/minute (observed: RESOURCE_EXHAUSTED naming
 # `generate_content_free_tier_requests, limit: 20`). Every model call in an episode
 # counts, so a bucket-40 episode alone is ~42 calls. Pace below the limit rather than
