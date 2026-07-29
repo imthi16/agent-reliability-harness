@@ -44,7 +44,12 @@ def make_model(temperature: float, *, role: str = "agent") -> Any:
 
         # Sequential tool use is requested in the system prompt rather than through a
         # client flag — the Gemini API has no equivalent of disable_parallel_tool_use.
-        # The graph handles multi-call turns correctly regardless; see tool_node.
+        # That makes PARALLEL_TOOL_CALLS=False a *request*, not a guarantee: the model
+        # may batch calls anyway. StepRecorder therefore records one step per executed
+        # tool call. (An earlier version of this comment claimed the graph already
+        # handled multi-call turns "correctly"; it did not — it recorded only
+        # tool_calls[0] while tool_node executed all of them, silently truncating
+        # n_actions and tool_sequence. Verified fixed, see tests/test_runner.py.)
         return ChatGoogleGenerativeAI(
             model=model_name,
             temperature=temperature,

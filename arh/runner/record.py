@@ -65,6 +65,13 @@ class StepRecord(BaseModel):
                                         # recorded, but it is not an action or an error
     error: str | None = None
     fault_injected: bool = False        # R_fault: distinguishes injected 503 from real error
+    model_call: bool = True             # False for the 2nd+ tool call of one turn.
+                                        # A turn can request several tools at once
+                                        # (Gemini does unless constrained), and each
+                                        # gets its own record so the trajectory is
+                                        # complete — but the turn was billed once, so
+                                        # only the first carries tokens/latency and
+                                        # only these count toward api_calls.
     latency_s: float = 0.0              # -> wall_time_s -> C_res
     input_tokens: int = 0               # -> cost_usd -> C_res, budget guard
     output_tokens: int = 0
@@ -142,7 +149,11 @@ class EpisodeRecord(BaseModel):
             steps=steps,
             tool_sequence=[s.tool for s in acted if s.tool],
             n_actions=len(acted),
-            api_calls=len(steps),          # every model call, executed or not — all billed
+            # Model calls, executed or not — all billed. Counted via `model_call`
+            # rather than len(steps): a turn requesting two tools produces two
+            # records but was one API call, and len(steps) would overstate spend
+            # and mislead the quota projection.
+            api_calls=sum(1 for s in steps if s.model_call),
             error_count=sum(1 for s in steps if not s.ok and s.executed),
             input_tokens=sum(s.input_tokens for s in steps),
             output_tokens=sum(s.output_tokens for s in steps),

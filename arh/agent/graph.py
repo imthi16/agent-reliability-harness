@@ -16,6 +16,7 @@ object. Never rebuild a tool call from (name, args).
 from __future__ import annotations
 
 import time
+from collections import deque
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
@@ -92,54 +93,83 @@ def langchain_tools(domain: str) -> list[dict]:
 class StepRecorder:
     """Collects the trajectory as the graph runs.
 
-    One StepRecord per model call: the tool it invoked (or None for a final
-    answer), the outcome of that call, its latency and its tokens. With parallel
-    tool calls disabled this is 1:1 with agent steps, which is what keeps
-    `n_actions` comparable to a task's `min_steps`.
+    One StepRecord per *executed tool call* — plus one for a final answer, which
+    invokes no tool. The distinction from "one record per model call" matters
+    because a turn can contain more than one tool call:
+
+    Gemini emits parallel tool calls unless constrained, and the API offers no
+    equivalent of `disable_parallel_tool_use`, so the only constraint here is the
+    system prompt asking for one action at a time — an instruction a model is free
+    to ignore. An earlier version recorded only `ai.tool_calls[0]` while
+    `tool_node` executed every call, so a two-call turn left the environment
+    mutated twice and the trajectory showing one action. That silently corrupted
+    `n_actions`, `tool_sequence`, and with them `C_traj_d`, `C_traj_s` and `C_res`
+    — and it was invisible, because the episode still passed its checker.
+
+    So every call gets a record. Token and latency figures belong to the *turn*,
+    not the call, and are attributed to the first record with `model_call=True`;
+    the rest carry zeros so summing a trajectory cannot double-count what was
+    billed once. `api_calls` counts `model_call` records for the same reason.
     """
 
     def __init__(self) -> None:
         self.steps: list[StepRecord] = []
-        self._pending: StepRecord | None = None
+        self._pending: deque[StepRecord] = deque()
 
     def open_step(self, ai: AIMessage, latency_s: float) -> None:
         usage = ai.usage_metadata or {}
-        call = ai.tool_calls[0] if ai.tool_calls else None
-        self._pending = StepRecord(
-            index=len(self.steps),
-            tool=call["name"] if call else None,
-            args_hash=args_hash(call["args"]) if call else None,
-            ok=True,
-            latency_s=latency_s,
-            input_tokens=usage.get("input_tokens", 0),
-            output_tokens=usage.get("output_tokens", 0),
-            reasoning_tokens=(usage.get("output_token_details") or {}).get("reasoning", 0),
-        )
-        if call is None:
+        calls = list(getattr(ai, "tool_calls", None) or [])
+
+        def record(tool: str | None, args: dict | None, *, first: bool) -> StepRecord:
+            return StepRecord(
+                index=len(self.steps),          # rewritten on close, to stay contiguous
+                tool=tool,
+                args_hash=args_hash(args) if args is not None else None,
+                ok=True,
+                latency_s=latency_s if first else 0.0,
+                input_tokens=usage.get("input_tokens", 0) if first else 0,
+                output_tokens=usage.get("output_tokens", 0) if first else 0,
+                reasoning_tokens=((usage.get("output_token_details") or {}).get("reasoning", 0)
+                                  if first else 0),
+                model_call=first,
+            )
+
+        if not calls:                            # final answer: a turn with no action
+            self._pending.append(record(None, None, first=True))
             self.close_step(ok=True)
+            return
+
+        for i, call in enumerate(calls):
+            self._pending.append(record(call["name"], call["args"], first=(i == 0)))
 
     def close_step(self, *, ok: bool, error: str | None = None,
                    fault_injected: bool = False, executed: bool = True) -> None:
-        if self._pending is None:
+        """Finalise the oldest open record. One call per executed tool call."""
+        if not self._pending:
             return
-        self._pending.ok = ok
-        self._pending.error = error
-        self._pending.fault_injected = fault_injected
-        self._pending.executed = executed
-        self.steps.append(self._pending)
-        self._pending = None
+        step = self._pending.popleft()
+        step.ok = ok
+        step.error = error
+        step.fault_injected = fault_injected
+        step.executed = executed
+        step.index = len(self.steps)
+        self.steps.append(step)
 
     def flush(self) -> None:
-        """Persist a step whose tool call was decided but never executed.
+        """Persist tool calls that were decided but never executed.
 
-        Happens at the step limit: the model call was made and billed, so
-        dropping it would understate cost and the budget guard.
+        Happens at the step limit and on a timeout: the model call was made and
+        billed, so dropping it would understate cost and the budget guard. Drains
+        the whole queue, since the unexecuted turn may have held several calls.
         """
-        self.close_step(ok=True, executed=False)
+        while self._pending:
+            self.close_step(ok=True, executed=False)
 
     @property
     def n_model_calls(self) -> int:
-        return len(self.steps) + (1 if self._pending else 0)
+        """Distinct model API calls — not records, which can exceed them."""
+        return (sum(1 for s in self.steps if s.model_call)
+                + sum(1 for s in self._pending if s.model_call))
 
 
 def build_agent(

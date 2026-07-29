@@ -132,6 +132,31 @@ The intervention gates *executed steps*, so it cannot detect **premature complet
 
 Next: resume the control arm daily to 48 episodes, then run `arh experiment --config smoke --yes` on the same tasks/seeds/K and read `results/experiment.json` once. No tuning before the first read-out (EXPERIMENT.md §1).
 
+## A batched turn silently truncated the trajectory (2026-07-29)
+
+Found by testing a comment instead of trusting it. `models.py` asserted "The graph handles multi-call turns correctly regardless; see tool_node." It did not.
+
+`StepRecorder.open_step` recorded only `ai.tool_calls[0]`, while `tool_node` executed **every** call in the turn and called `close_step` once per call — and `close_step` no-opped when nothing was pending. So a turn requesting two tools mutated the environment twice and recorded one action. Demonstrated on the canonical b05 solution delivered two calls per turn:
+
+```
+checker passed (env really did the work): True
+n_actions recorded: 3  <-- should be 5
+tool_sequence: ['load_dataset', 'filter_rows', 'sort_table']
+canonical      : ['load_dataset', 'filter_rows', 'filter_rows', 'aggregate', 'sort_table']
+```
+
+What that corrupts: `n_actions` (→ `C_res`, and every comparison against `min_steps`), `tool_sequence` (→ **`C_traj_d`** and **`C_traj_s`**, half the consistency dimension), and `error_count` (errors from dropped calls vanished, → `C_res` again). The episode still **passes its checker**, so nothing in the output would ever have shown it.
+
+This is not hypothetical: CLAUDE.md records that Gemini emits parallel tool calls unless constrained, and the API has no `disable_parallel_tool_use`. `PARALLEL_TOOL_CALLS = False` is therefore a *system-prompt request*, not a guarantee — one non-compliant turn was enough.
+
+**The 16 collected episodes are clean.** Audited with the signature a truncation would leave — a *successful* episode whose recorded ok-actions are fewer than its bucket, since the environment must have executed at least `bucket` actions to satisfy the checker. Every episode has `ok_actions >= bucket`; the model has been obeying the prompt so far. Fixed now precisely because the remaining 176 episodes have not been collected yet.
+
+Fix: one record per **executed tool call**, not per model call. Tokens and latency belong to the *turn*, so they are attributed to the first record (`model_call=True`) and the rest carry zeros — otherwise a batched episode's recorded cost multiplies by its batch width. `api_calls` now counts `model_call` records rather than `len(steps)`, which would have overstated spend and mislead the quota projection that schedules the whole campaign. `flush()` drains the queue so an unexecuted batched turn records all of its calls.
+
+Verified across 1, 2, 3 and 5 calls per turn: `n_actions == bucket` and `tool_sequence` exactly matches the canonical trace in every case, while `api_calls` tracks real model turns (7 → 5 → 4 → 3) and tokens are billed once per turn. The false comment in `models.py` is corrected in place, naming what it used to claim.
+
+Incidental finding, worth remembering: my first draft of these tests referenced `uuid` and `AIMessage` without importing them, and the `NameError` surfaced as `failure_mode="provider_error"` — `run_episode` catches `Exception` around `graph.invoke`. So a genuine coding error can masquerade as a transport failure, and the orchestrator *discards* those. The discard counter added earlier is what would surface it; worth keeping in mind when an arm mysteriously records nothing.
+
 ## Timeouts + LangSmith wiring (2026-07-29)
 
 Two spec-mandated pieces that were still missing. `uv run pytest -q` → **206 passed**.

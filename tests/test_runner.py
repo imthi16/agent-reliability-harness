@@ -6,8 +6,10 @@ populated from the trajectory rather than asserted by the caller.
 """
 
 import json
+import uuid
 
 import pytest
+from langchain_core.messages import AIMessage, HumanMessage
 
 from arh.agent.confidence import parse_confidence
 from arh.agent.graph import render_observation
@@ -301,3 +303,104 @@ def test_timeout_stops_the_loop_rather_than_running_to_the_step_limit(suite, mon
 
     assert rec.failure_mode == "timeout"
     assert rec.n_actions < task.bucket, "the deadline should cut the run short"
+
+
+# ------------------------------------------------- parallel tool calls per turn
+
+
+class _BatchingModel:
+    """Requests several tools in one turn, as Gemini does unless constrained.
+
+    `PARALLEL_TOOL_CALLS=False` is a system-prompt request, not an API guarantee —
+    Gemini has no `disable_parallel_tool_use` — so the recorder has to survive a
+    model that ignores it.
+    """
+
+    def __init__(self, script, per_turn=2, tokens=(10, 5)):
+        self.script = list(script)
+        self.per_turn = per_turn
+        self.tokens = tokens
+        self.cursor = 0
+        self.turns = 0
+
+    def bind_tools(self, tools):
+        return self
+
+    def _usage(self):
+        return {"input_tokens": self.tokens[0], "output_tokens": self.tokens[1],
+                "total_tokens": sum(self.tokens), "output_token_details": {"reasoning": 0}}
+
+    def invoke(self, messages, *args, **kwargs):
+        last = messages[-1] if messages else None
+        if isinstance(last, HumanMessage) and "0-100 scale" in str(last.content):
+            return AIMessage(content="90", usage_metadata=self._usage())
+        batch = self.script[self.cursor:self.cursor + self.per_turn]
+        self.cursor += self.per_turn
+        if not batch:
+            return AIMessage(content="all done", usage_metadata=self._usage())
+        self.turns += 1
+        return AIMessage(
+            content="",
+            tool_calls=[{"name": s["tool"], "args": dict(s["args"]),
+                         "id": f"call_{uuid.uuid4().hex[:8]}"} for s in batch],
+            usage_metadata=self._usage(),
+        )
+
+
+@pytest.mark.parametrize("per_turn", [1, 2, 3, 5])
+def test_every_executed_tool_call_is_recorded(suite, per_turn):
+    """The trajectory must match what the environment actually did.
+
+    The recorder used to log only `ai.tool_calls[0]` while `tool_node` executed
+    every call, so a batched turn mutated the environment twice and recorded one
+    action. Invisible, because the episode still passed its checker — while
+    n_actions, tool_sequence, and hence C_traj_d / C_traj_s / C_res were wrong.
+    """
+    task = suite["pipeline-b05-t1"]
+    model = _BatchingModel(task.solution, per_turn=per_turn)
+    rec = run_episode(task, model)
+
+    assert rec.success is True, rec.checker_failures
+    assert rec.n_actions == task.bucket
+    assert rec.tool_sequence == [s["tool"] for s in task.solution]
+
+
+def test_api_calls_counts_turns_not_records(suite):
+    """A batched turn yields several records but was one billed API call.
+
+    Counting records would overstate spend and mislead the quota projection, which
+    is what schedules the whole campaign.
+    """
+    task = suite["pipeline-b10-t1"]
+    model = _BatchingModel(task.solution, per_turn=5)
+    rec = run_episode(task, model)
+
+    # 10 actions in batches of 5 = 2 tool turns, + the final answer + confidence.
+    assert model.turns == 2
+    assert rec.n_actions == 10
+    assert rec.api_calls == model.turns + 2
+    assert rec.api_calls < rec.n_actions, "batching means fewer calls than actions"
+
+
+def test_batched_turn_bills_its_tokens_once(suite):
+    """Tokens belong to the turn, not the call: attributing them per call would
+    multiply a batched episode's recorded cost."""
+    task = suite["pipeline-b05-t1"]
+    rec = run_episode(task, _BatchingModel(task.solution, per_turn=5, tokens=(10, 5)))
+
+    tool_steps = [s for s in rec.steps if s.tool is not None]
+    assert len(tool_steps) == 5
+    assert sum(1 for s in tool_steps if s.model_call) == 1, "one turn, one billed call"
+    assert sum(s.input_tokens for s in tool_steps) == 10, "not 5 x 10"
+    assert all(s.input_tokens == 0 for s in tool_steps if not s.model_call)
+
+
+def test_batched_errors_all_reach_error_count(suite):
+    """Errors from dropped calls used to vanish from error_count, which feeds C_res."""
+    task = suite["pipeline-b05-t1"]
+    bogus = [{"tool": "load_dataset", "args": {"source": f"nope{i}", "dest": "x"}}
+             for i in range(4)]
+    rec = run_episode(task, _BatchingModel(bogus, per_turn=4))
+
+    assert rec.error_count == 4, "every failed call in the batch must be counted"
+    assert rec.success is False
