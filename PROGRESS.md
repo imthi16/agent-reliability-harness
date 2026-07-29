@@ -175,7 +175,9 @@ Expect the first real progress on the next sitting, when the daily pool has refi
 
 ## Phase 6 repro gate verified + R_struct was silently measuring nothing (2026-07-29)
 
-**Clean-clone repro verified** (the Phase 6 completion criterion). From `git clone` into a fresh directory, with **no `.env` and no API key**: `uv sync --locked` resolves, `pytest -q` is green, and `arh audit`, `arh run --dry-run`, `arh metrics --from results/raw/sample_episode.jsonl` and `arh report` all succeed. So the repo stands on its own; nothing needed was left uncommitted.
+**Clean-clone repro verified** (the Phase 6 completion criterion). From `git clone` into a fresh directory, with **no `.env` and no API key**: `uv sync --locked` resolves, `pytest -q` is green, and `arh audit`, `arh run --dry-run`, `arh metrics` and `arh report` all succeed. So the repo stands on its own; nothing needed was left uncommitted.
+
+That exercise then exposed something the tests could not: the clone recomputed *different numbers* than the README quoted, because the campaign JSONL was gitignored and only one sample episode was committed. "Every reported number must be recomputable" was true of the mechanism and false of the headline — nobody could check it. Raw episodes are now committed (~1.1 MB for the whole smoke study; scanned first for error strings, LangSmith ids and key-shaped tokens — none). Re-verified: a clean clone recomputing in place produces a `results/metrics.json` diff of exactly two lines, `generated_at` and `git_sha`. Every metric value is identical.
 
 **The `struct` perturbation was a no-op, and it reported a perfect score for it.** `perturb/structural.py` did not exist, and — the actual defect — nothing connected `perturbation="struct"` to `obs_format="yaml"`. The two were independent parameters: `render_observation` accepted a format, `run_episode` accepted an `obs_format` defaulting to JSON, and the perturbation label never touched it. Demonstrated before fixing:
 
