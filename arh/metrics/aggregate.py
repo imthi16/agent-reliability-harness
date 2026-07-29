@@ -224,7 +224,44 @@ def compare_arms(records: Iterable[EpisodeRecord]) -> dict | None:
         "control": before,
         "intervention": after,
         "delta": deltas,
+        "warnings": _comparison_warnings(before, after, deltas),
     }
+
+
+def _comparison_warnings(before: dict, after: dict, delta: dict) -> list[str]:
+    """Checks that the measured difference is attributable to the intervention.
+
+    A before/after table is only evidence if the treated arm actually did
+    something different. These catch the cases where it did not — a wiring slip
+    that ran the treated arm with the intervention off, or a verifier that never
+    fired — which otherwise present as a clean effect built from sampling noise.
+    """
+    warnings: list[str] = []
+    rollbacks = after.get("mean_rollbacks") or 0.0
+    checks = after.get("mean_rollbacks") is not None
+
+    gained = (delta.get("pass_k_max_points") or 0) > 0 or (delta.get("accuracy_points") or 0) > 0
+    if gained and checks and rollbacks == 0:
+        warnings.append(
+            "the treated arm scored higher but never rolled back: with zero "
+            "interventions the arms differ for some reason other than the "
+            "intervention (check the arm wiring and that the verifier fired)")
+
+    if rollbacks > 0 and (after.get("n_episodes") or 0) and not after.get("mean_n_actions"):
+        warnings.append("rollbacks recorded but no actions — trajectory accounting is broken")
+
+    if delta.get("cost_multiple_tokens") is not None and rollbacks > 0 \
+            and delta["cost_multiple_tokens"] <= 1.0:
+        warnings.append(
+            "rollbacks occurred yet the treated arm used no more tokens than the "
+            "control — retries should cost something, so token accounting is suspect")
+
+    if before.get("n_episodes") != after.get("n_episodes"):
+        warnings.append(
+            f"arms have different episode counts after pairing "
+            f"({before.get('n_episodes')} vs {after.get('n_episodes')}) — "
+            f"the comparison is not balanced")
+    return warnings
 
 
 def _points(after: float | None, before: float | None) -> float | None:

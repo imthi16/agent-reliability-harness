@@ -219,6 +219,11 @@ def intervention_table(metrics: dict) -> str:
     if comparison.get("k_max_comparable") is False:
         notes.append("")
         notes.append("⚠️ the arms have different K; their pass^K values are **not** comparable.")
+    for warning in comparison.get("warnings") or []:
+        # Attribution checks: a before/after table is evidence only if the treated
+        # arm actually behaved differently. Printed with the table, not beside it.
+        notes.append("")
+        notes.append(f"⚠️ **{warning}**")
     return table + "\n".join(notes)
 
 

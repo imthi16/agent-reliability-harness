@@ -313,6 +313,8 @@ def _print_comparison(c: dict) -> None:
     print(f"failure modes      int: {after['failure_modes'] or '{}'}")
     if not c["k_max_comparable"]:
         print("\nWARNING: arms have different K; pass^K values are not comparable.")
+    for warning in c.get("warnings") or []:
+        print(f"\nWARNING: {warning}", file=sys.stderr)
 
 
 def _cmd_metrics(args) -> int:

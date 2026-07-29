@@ -132,6 +132,31 @@ The intervention gates *executed steps*, so it cannot detect **premature complet
 
 Next: resume the control arm daily to 48 episodes, then run `arh experiment --config smoke --yes` on the same tasks/seeds/K and read `results/experiment.json` once. No tuning before the first read-out (EXPERIMENT.md §1).
 
+## Dress rehearsal of the completed study (2026-07-29)
+
+Nothing downstream had ever executed on a *complete* dataset. `R_Rob`, the paired intervention comparison, `pass^k` at full K, the intervention figure and the README headline-with-a-real-collapse were all unexercised code paths waiting at the finish line. So all four arms (192 episodes) were generated with the replay agent **in the scratch directory only** and pushed through `arh metrics` → `arh report` → `--inject`.
+
+**Not evidence, and deliberately not committed.** The generator lives outside the repo and refuses to write under `results/`; its failure rates are hand-chosen so the pipeline exercises a plausible shape. No number from it means anything, and no fake-episode generator is committed where it could later be mistaken for a collection tool.
+
+The pipeline is sound end to end: all 12 slots populate, `incomplete: []`, every figure renders, the markdown and README injection are correct, and the `pass^k` figure reads properly with a genuine multi-k collapse (the ordinal bucket ramp orders correctly light→dark, annotations and legend do not collide).
+
+### One real gap it exposed: gains were not checked for attribution
+
+The rehearsal's intervention arm showed **pass^K 0.25 → 0.33 with `0.0 rollbacks/episode`**. In synthetic data that is the generator's artifact — but in the real study it would be incoherent, because the intervention can only help *via* rollbacks. A treated arm that scored higher while never intervening means the arms differed for some *other* reason: the treated arm wired with `intervention=False`, a verifier that never fired, contaminated seeds. Every one of those presents as a clean effect built from sampling noise, which is exactly the failure this repo is built to refuse.
+
+`compare_arms` now emits `warnings`, surfaced in the markdown table and the CLI:
+
+- gain claimed with zero rollbacks (the important one)
+- rollbacks recorded with zero actions — trajectory accounting broken
+- rollbacks occurred yet the treated arm used no more tokens than the control — retries must cost something, so token accounting is suspect
+- arms with different post-pairing episode counts
+
+Verified firing on the rehearsal data. A test fixture initially tripped the "rollbacks with no actions" guard, which was the *fixture* being unrealistic (records built with `n_actions=0`) rather than the guard being wrong — the guard is logically sound and was kept.
+
+### Budget cap raised so the study can finish
+
+`ARH_BUDGET_USD` 5.0 → 10.0 in `.env` (gitignored; prior file backed up under `~/.cache/arh-backups/`). The smoke study is ~$8.60 notional and would otherwise have halted about two-thirds through. Free-tier requests are billed $0, so this bounds notional spend only; revert it before enabling billing if a tighter real cap is wanted.
+
 ## Two flagged uncertainties resolved against their sources (2026-07-29)
 
 Both were open TODOs in this file. Both are now checked against the primary source rather than reasoned about. `uv run pytest -q` → **226 passed**.

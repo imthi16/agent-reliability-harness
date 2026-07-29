@@ -77,7 +77,7 @@ _the intervention arm has not run — no before/after numbers exist. See EXPERIM
 
 ---
 
-_Generated from `results/metrics.json` (git `2bad40c`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `7a1eb35`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 

@@ -273,3 +273,61 @@ def test_injected_block_omits_the_wall_clock(metrics, tmp_path):
     body = path.read_text()
     assert "2099-01-01" not in body
     assert metrics["git_sha"] in body, "provenance still needs the commit"
+
+
+# --------------------------------------------- intervention attribution guards
+
+
+def _arm_pair(*, gain, rollbacks, tokens_after=200):
+    """Two synthetic arms with controllable gain and rollback count."""
+    from arh.metrics.aggregate import compare_arms
+    from arh.runner.record import EpisodeRecord
+
+    def rec(k, success, intervention, **kw):
+        return EpisodeRecord(
+            episode_id=f"t1|k{k}|{'iv' if intervention else 'base'}", task_id="t1",
+            domain="pipeline", bucket=5, variant=1, seed=1, k_index=k, temperature=0.7,
+            success=success, intervention=intervention, input_tokens=100,
+            # n_actions must be realistic: rollbacks with zero actions is itself
+            # incoherent and (correctly) trips one of the guards under test.
+            output_tokens=0, n_actions=5, **kw)
+
+    control = [rec(k, k < 2, False) for k in range(4)]
+    treated = [rec(k, k < (2 + gain), True, n_rollbacks=rollbacks) for k in range(4)]
+    for t in treated:
+        t.input_tokens = tokens_after
+    return compare_arms(control + treated)
+
+
+def test_gain_with_zero_rollbacks_is_flagged():
+    """The guard that matters most: with zero interventions the arms differ for some
+    reason *other* than the intervention — a wiring slip, or a verifier that never
+    fired — and any delta is noise presented as an effect."""
+    c = _arm_pair(gain=2, rollbacks=0)
+    assert c["delta"]["accuracy_points"] > 0
+    assert any("never rolled back" in w for w in c["warnings"])
+
+
+def test_no_warning_when_the_gain_came_with_rollbacks():
+    c = _arm_pair(gain=2, rollbacks=3, tokens_after=250)
+    assert c["delta"]["accuracy_points"] > 0
+    assert not any("never rolled back" in w for w in c["warnings"])
+
+
+def test_rollbacks_that_cost_nothing_are_flagged():
+    """Retries have to show up in the token bill; if they do not, the accounting
+    that produced the cost multiple is wrong."""
+    c = _arm_pair(gain=1, rollbacks=3, tokens_after=100)   # identical tokens
+    assert c["delta"]["cost_multiple_tokens"] == pytest.approx(1.0)
+    assert any("no more tokens" in w for w in c["warnings"])
+
+
+def test_warnings_reach_the_markdown_table():
+    c = _arm_pair(gain=2, rollbacks=0)
+    text = tables.intervention_table({"intervention": c})
+    assert "⚠️" in text and "never rolled back" in text
+
+
+def test_a_clean_comparison_carries_no_warnings():
+    c = _arm_pair(gain=0, rollbacks=2, tokens_after=250)
+    assert c["warnings"] == []
