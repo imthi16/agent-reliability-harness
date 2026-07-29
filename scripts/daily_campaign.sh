@@ -1,19 +1,29 @@
 #!/usr/bin/env bash
-# Spend one day's free-tier quota on the study, then refresh metrics and figures.
+# Spend the day's free-tier quota on the study, then refresh metrics and figures.
 #
 # Why this exists: the Gemini free tier allows 500 generate_content requests per
 # day per model (quotaId GenerateRequestsPerDayPerProjectPerModel-FreeTier,
 # verified against the live 429). The remaining smoke study needs ~5,700 calls,
 # so it completes in roughly twelve unattended sittings rather than one.
 #
+# **Run this every few hours, not once a day.** The daily pool resets at midnight
+# Pacific, which is 07:00 UTC in summer and 08:00 UTC in winter — an hour that
+# moves with US daylight saving and is nowhere near local midnight here
+# (Asia/Kolkata, UTC+5:30). A once-daily entry at 07:00 local fires at 01:30 UTC,
+# i.e. 5.5h *before* the reset, so it lands in the previous window that the last
+# sitting already drained: exit 3, no work, every day, forever. Probing every 4h
+# is immune to the exact reset hour and to DST, and costs nothing when exhausted
+# because a 429 does not consume quota.
+#
 # Safe to run repeatedly and safe to run on a schedule:
 #   - completed episodes are skipped (episode_id resume), so nothing is re-paid
 #   - a quota stop records no partial episode and exits 3, which is "come back
-#     tomorrow", not a failure
-#   - a lock file prevents two sittings from racing the same JSONL
+#     later", not a failure
+#   - a lock file prevents two sittings racing the same JSONL; the second exits 4
 #
-# Install as a daily cron entry (07:00 local):
-#   crontab -l 2>/dev/null | { cat; echo "0 7 * * * $PWD/scripts/daily_campaign.sh"; } | crontab -
+# Install (every 4 hours). Note the quotes: this path contains a space, and cron
+# hands the line to `sh -c`, which would otherwise split it.
+#   crontab -l 2>/dev/null | { cat; echo "0 */4 * * * \"$PWD/scripts/daily_campaign.sh\""; } | crontab -
 # Remove it again with `crontab -e`.
 
 set -uo pipefail
@@ -42,6 +52,7 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
   case "$status" in
     0) echo "--- all selected arms complete" ;;
     3) echo "--- stopped on daily quota; resuming next run" ;;
+    4) echo "--- another sitting holds the lock; nothing to do this run" ;;
     124|130) echo "--- HUNG: killed by the 3h cap — investigate, this should not happen" ;;
     *) echo "--- campaign exited $status (not a quota stop) — investigate" ;;
   esac

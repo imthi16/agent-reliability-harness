@@ -216,7 +216,17 @@ So: **no billing required, no scope cut required, ~12 unattended sittings.** Bui
 
 Found while testing: the multi-arm tests needed a stub that builds ids via the real `episode_id`. The existing `_StubEpisode` hardcodes the `|base` suffix, which gives the intervention arm the *same* ids as the control arm — the resume logic would then treat the treated arm as already complete and run nothing at all, silently.
 
-### Scheduled (2026-07-29): daily sitting at 07:00
+### The schedule would have made zero progress, forever (2026-07-29)
+
+Caught by checking the timezone arithmetic instead of assuming the daily entry was fine.
+
+The free-tier pool resets at **midnight Pacific = 07:00 UTC** (08:00 UTC in winter — the hour moves with US daylight saving). This machine is `Asia/Kolkata`, UTC+5:30, so the `0 7 * * *` entry fired at **01:30 UTC — 5.5 hours *before* the reset.** Today's quota was consumed at 10:11 UTC, inside the pool that opened at 07:00 UTC that same day. A 01:30 UTC run therefore lands in that already-drained window every time: exit 3, no work, wait 24h, repeat. The automation would have looked healthy in the log — "stopped on daily quota; resuming next run" is exactly what a working sitting prints — while collecting nothing indefinitely.
+
+Rescheduled to **every 4 hours** (`0 */4 * * *`) rather than to a computed single time. Probing is immune to the exact reset hour and to DST, and costs nothing when exhausted because a 429 does not consume quota. Verified against the schedule: the 16:00 IST probe (10:30 UTC) is the first to land in a fresh window.
+
+Consequence of probing: a long sitting can still be running when the next probe fires. `CampaignLocked` previously escaped as a traceback and exit 1, which the log filed under "investigate". It now returns **exit 4** with a clear message, and the script reports it as routine.
+
+### Originally scheduled (2026-07-29): daily sitting at 07:00 — superseded above
 
 Cron entry installed (previous crontab backed up to `~/.cache/arh-backups/`; the unrelated NVIDIA entry preserved). Remove with `crontab -e`.
 

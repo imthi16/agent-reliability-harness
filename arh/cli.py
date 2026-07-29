@@ -127,19 +127,17 @@ def _cmd_campaign(args) -> int:
         print("\nthis run spends API quota. re-run with --yes to start.", file=sys.stderr)
         return 2
 
+    from arh.runner.orchestrate import CampaignLocked
+
     print()
-    totals = run_all_arms(
-        config, out_path, arms=arms,
-        use_verifier_model=args.use_verifier_model,
-        on_episode=lambda r: print(
-            f"  {r.task_id:<20} k{r.k_index} {r.perturbation:<6} "
-            f"{'iv' if r.intervention else 'base':<4} "
-            f"{'PASS' if r.success else 'FAIL':<4} {r.n_actions:>3}/{r.bucket:<3} "
-            f"rb={r.n_rollbacks} {r.failure_mode or ''}"),
-        on_arm=lambda name, res: print(
-            f"  -- arm '{name}': {res.completed} done this sitting, "
-            f"{res.remaining} left\n"),
-    )
+    try:
+        totals = _run_arms(config, out_path, arms, args)
+    except CampaignLocked as exc:
+        # Expected under a periodic schedule: a long sitting can still be running
+        # when the next probe fires. A distinct exit code keeps it out of the
+        # "investigate this" bucket in the cron log.
+        print(f"\nanother sitting already owns {out_path}: {exc}", file=sys.stderr)
+        return 4
 
     print(f"completed {totals['completed']} episodes this sitting "
           f"({totals['succeeded']} passed), {totals['remaining']} remaining overall")
@@ -156,11 +154,28 @@ def _cmd_campaign(args) -> int:
             print(f"  {line}", file=sys.stderr)
     if totals["stopped_on_quota"]:
         print("\nSTOPPED: daily provider quota exhausted. No partial episode was recorded.")
-        print("Re-run this same command tomorrow; it re-spends nothing.")
+        print("Re-run this same command later; it re-spends nothing.")
         return 3
     if totals["remaining"] == 0:
         print("\nall selected arms complete. Next: `arh metrics` then `arh report`.")
     return 0
+
+
+def _run_arms(config, out_path, arms, args) -> dict:
+    from arh.runner.orchestrate import run_all_arms
+
+    return run_all_arms(
+        config, out_path, arms=arms,
+        use_verifier_model=args.use_verifier_model,
+        on_episode=lambda r: print(
+            f"  {r.task_id:<20} k{r.k_index} {r.perturbation:<6} "
+            f"{'iv' if r.intervention else 'base':<4} "
+            f"{'PASS' if r.success else 'FAIL':<4} {r.n_actions:>3}/{r.bucket:<3} "
+            f"rb={r.n_rollbacks} {r.failure_mode or ''}"),
+        on_arm=lambda name, res: print(
+            f"  -- arm '{name}': {res.completed} done this sitting, "
+            f"{res.remaining} left\n"),
+    )
 
 
 def _print_discards(result) -> None:
