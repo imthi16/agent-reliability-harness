@@ -165,6 +165,14 @@ So: **no billing required, no scope cut required, ~12 unattended sittings.** Bui
 
 Found while testing: the multi-arm tests needed a stub that builds ids via the real `episode_id`. The existing `_StubEpisode` hardcodes the `|base` suffix, which gives the intervention arm the *same* ids as the control arm — the resume logic would then treat the treated arm as already complete and run nothing at all, silently.
 
+### Scheduled (2026-07-29): daily sitting at 07:00
+
+Cron entry installed (previous crontab backed up to `~/.cache/arh-backups/`; the unrelated NVIDIA entry preserved). Remove with `crontab -e`.
+
+**The repo path contains a space** (`.../personal/Main Project/...`), and cron hands the whole command line to `sh -c`, so an unquoted path fails with `/home/imthiyas/Documents/personal/Main: not found` — silently, once a day, forever. The entry quotes the script path. Verified two ways: the unquoted form reproduces the error, and the installed form runs correctly under `env -i ... PATH=/usr/bin:/bin sh -c`, i.e. with no profile and a minimal PATH, which is what cron actually provides (the script exports `~/.local/bin` itself for exactly this reason, since that is where `uv` lives).
+
+Expect the first real progress on the next sitting, when the daily pool has refilled: baseline reaching 48/48 within ~2 sittings, then the intervention arm.
+
 ## Phase 6a — Report generator (2026-07-29)
 
 `arh/report/{plots,tables}.py` + `arh report` (spends nothing; reads `metrics.json`, not raw episodes, so a figure can never disagree with a recorded metric). CI now renders the report from the committed metrics with no credentials. `uv run pytest -q` → **166 passed** (16 new). The README itself is still unwritten — it needs the campaign's real numbers, which is Phase 6b.
