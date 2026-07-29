@@ -89,25 +89,29 @@ def _cmd_campaign(args) -> int:
     records nothing partial, and exit 3 means "more to do tomorrow" rather than
     an error.
     """
-    from arh.runner.orchestrate import ARM_NAMES, arm_status, run_all_arms
+    from arh.runner.orchestrate import ARM_NAMES, DEFAULT_ARMS, arm_status, run_all_arms
 
     config = args.config or get_settings().arh_config
     out_path = Path(args.out)
     settings = get_settings()
     agent_model, _ = settings.models()
-    arms = tuple(args.arms.split(",")) if args.arms else None
+    arms = tuple(a.strip() for a in args.arms.split(",")) if args.arms else None
     if arms:
         unknown = [a for a in arms if a not in ARM_NAMES]
         if unknown:
             print(f"unknown arm(s) {unknown}; choose from {ARM_NAMES}", file=sys.stderr)
             return 2
 
-    rows = [r for r in arm_status(config, out_path) if arms is None or r["arm"] in arms]
+    wanted = DEFAULT_ARMS if arms is None else arms
+    rows = [r for r in arm_status(config, out_path) if r["arm"] in wanted]
     print(f"provider={settings.arh_provider} model={agent_model} config={config} out={out_path}")
     print(f"\n{'arm':<14} {'done':>9} {'pending':>8} {'est calls':>10}")
     for r in rows:
         print(f"{r['arm']:<14} {r['episodes_done']:>4}/{r['episodes_total']:<4} "
               f"{r['episodes_pending']:>8} {r['est_model_calls_observed']:>10}")
+    skipped = [r["arm"] for r in arm_status(config, out_path) if r["arm"] not in wanted]
+    if skipped:
+        print(f"\nnot selected: {', '.join(skipped)}  (add with --arms)")
     total_pending = sum(r["episodes_pending"] for r in rows)
     total_calls = sum(r["est_model_calls_observed"] for r in rows
                       if r["episodes_pending"])

@@ -216,9 +216,17 @@ ARMS: list[tuple[str, dict]] = [
     ("intervention", {"perturbations": ("none",), "intervention": True}),
     ("prompt", {"perturbations": ("prompt",), "intervention": False}),
     ("fault", {"perturbations": ("fault",), "intervention": False}),
+    ("struct", {"perturbations": ("struct",), "intervention": False}),
 ]
 
 ARM_NAMES = [name for name, _ in ARMS]
+
+# `struct` is the Phase-7 stretch arm (R_struct is optional in
+# R_Rob = mean(R_prompt, R_fault [, R_struct])). It is excluded by default
+# because it is another ~1,400 calls — three more days against a 500/day
+# ceiling — and would extend the study without being asked for. Opt in with
+# `arh campaign --arms ...,struct`.
+DEFAULT_ARMS: tuple[str, ...] = ("baseline", "intervention", "prompt", "fault")
 
 
 def arm_status(config: str, out_path: Path) -> list[dict]:
@@ -226,7 +234,7 @@ def arm_status(config: str, out_path: Path) -> list[dict]:
     rows = []
     for name, kw in ARMS:
         proj = projection(config, out_path, **kw)
-        rows.append({"arm": name, **proj})
+        rows.append({"arm": name, "default": name in DEFAULT_ARMS, **proj})
     return rows
 
 
@@ -245,7 +253,8 @@ def run_all_arms(
     with a 500-call daily ceiling and a ~985-call arm, that is a real loss. This
     walks to the next arm instead, and stops the moment quota is gone.
     """
-    selected = [(n, kw) for n, kw in ARMS if arms is None or n in arms]
+    wanted = DEFAULT_ARMS if arms is None else arms
+    selected = [(n, kw) for n, kw in ARMS if n in wanted]
     totals = {"completed": 0, "succeeded": 0, "calls_made": 0, "discarded": 0,
               "remaining": 0, "stopped_on_quota": False, "arms": {}}
 

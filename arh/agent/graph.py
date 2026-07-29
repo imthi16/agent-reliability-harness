@@ -15,9 +15,8 @@ object. Never rebuild a tool call from (name, args).
 
 from __future__ import annotations
 
-import json
 import time
-from typing import Annotated, Any, Callable, TypedDict
+from typing import Annotated, Any, TypedDict
 
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
@@ -25,6 +24,14 @@ from langgraph.graph.message import add_messages
 
 from arh.agent.tools import TOOL_SPECS
 from arh.runner.record import StepRecord, args_hash
+
+# The observation encoding is the R_struct perturbation, so it is owned by
+# perturb/structural.py rather than by the graph. Re-exported here because the
+# graph is where observations are rendered.
+from arh.tasks.perturb.structural import render_observation  # noqa: E402  (re-export)
+
+__all__ = ["AgentState", "StepRecorder", "build_agent", "initial_messages",
+           "langchain_tools", "render_observation"]
 
 SYSTEM_PROMPT = """You are operating a {domain} environment through the tools provided.
 
@@ -42,34 +49,6 @@ Rules:
 class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     n_calls: int
-
-
-def render_observation(result: dict, fmt: str = "json") -> str:
-    """Render a tool result for the model. `yaml` is the R_struct perturbation."""
-    if fmt == "yaml":
-        return _to_yaml(result)
-    return json.dumps(result, sort_keys=True, default=str)
-
-
-def _to_yaml(value: Any, indent: int = 0) -> str:
-    pad = "  " * indent
-    if isinstance(value, dict):
-        if not value:
-            return f"{pad}{{}}"
-        return "\n".join(
-            f"{pad}{k}:" + ("\n" + _to_yaml(v, indent + 1) if isinstance(v, (dict, list)) and v
-                            else f" {json.dumps(v, default=str)}")
-            for k, v in sorted(value.items())
-        )
-    if isinstance(value, list):
-        if not value:
-            return f"{pad}[]"
-        return "\n".join(
-            f"{pad}-" + ("\n" + _to_yaml(v, indent + 1) if isinstance(v, (dict, list)) and v
-                         else f" {json.dumps(v, default=str)}")
-            for v in value
-        )
-    return f"{pad}{json.dumps(value, default=str)}"
 
 
 def langchain_tools(domain: str) -> list[dict]:

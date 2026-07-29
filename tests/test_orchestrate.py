@@ -197,12 +197,15 @@ def test_arms_run_in_priority_order(tmp_path, patched):
     results land once the first two arms finish, instead of nothing landing until
     all four do.
     """
-    from arh.runner.orchestrate import ARM_NAMES, run_all_arms
+    from arh.runner.orchestrate import ARM_NAMES, DEFAULT_ARMS, run_all_arms
 
     stub = patched(_ArmAwareStub())
     run_all_arms("smoke", tmp_path / "e.jsonl")
 
-    assert ARM_NAMES == ["baseline", "intervention", "prompt", "fault"]
+    assert DEFAULT_ARMS == ("baseline", "intervention", "prompt", "fault")
+    # struct is defined but not default: it is the Phase-7 stretch arm and would
+    # add ~3 days to a quota-bound schedule nobody asked to extend.
+    assert ARM_NAMES == ["baseline", "intervention", "prompt", "fault", "struct"]
     order, seen = [], set()
     for pert, iv in stub.seen:
         key = ("intervention" if iv else pert)
@@ -316,3 +319,22 @@ def test_duplicate_episode_ids_are_collapsed_on_read(tmp_path, patched):
 
     assert len(read_records(out, dedupe=False)) == 6
     assert len(read_records(out)) == 3
+
+
+def test_struct_arm_is_defined_but_not_run_by_default(tmp_path, patched):
+    """R_struct is optional in R_Rob, and the arm costs ~3 more days of quota.
+
+    It must be reachable (`--arms ...,struct`) but never extend the schedule on
+    its own.
+    """
+    from arh.runner.orchestrate import run_all_arms
+
+    out = tmp_path / "e.jsonl"
+    stub = patched(_ArmAwareStub())
+    run_all_arms("smoke", out)
+    assert "struct" not in {pert for pert, _ in stub.seen}
+
+    stub2 = patched(_ArmAwareStub())
+    run_all_arms("smoke", out, arms=("struct",))
+    assert {pert for pert, _ in stub2.seen} == {"struct"}
+    assert len(read_records(out)) == 5 * 48

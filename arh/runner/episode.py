@@ -20,6 +20,7 @@ from arh.intervention.rollback import RollbackPolicy
 from arh.intervention.verifier import StepVerifier
 from arh.runner.record import EpisodeRecord, StepRecord
 from arh.tasks.perturb.faults import FaultyEnv
+from arh.tasks.perturb.structural import obs_format_for
 from arh.tasks.schema import Task
 
 PRICES_USD_PER_MTOK: dict[str, tuple[float, float]] = {
@@ -61,7 +62,7 @@ def run_episode(
     perturbation: str = "none",
     wording_index: int = 0,
     intervention: bool = False,
-    obs_format: str = "json",
+    obs_format: str | None = None,
     elicit_confidence: bool = True,
     verifier_model: Any | None = None,
     checkpoint_db: Any | None = None,
@@ -86,6 +87,13 @@ def run_episode(
 
     instruction = (task.paraphrases[wording_index - 1] if perturbation == "prompt"
                    and 1 <= wording_index <= len(task.paraphrases) else task.instruction)
+
+    # The perturbation decides the observation encoding. Leaving these
+    # independent meant `perturbation="struct"` rendered JSON like every other
+    # arm, so R_struct measured nothing and reported 1.0. An explicit
+    # `obs_format` still wins, for tests that exercise a format directly.
+    if obs_format is None:
+        obs_format = obs_format_for(perturbation)
 
     bound = model.bind_tools(langchain_tools(task.domain)) if hasattr(model, "bind_tools") else model
     recorder = StepRecorder()

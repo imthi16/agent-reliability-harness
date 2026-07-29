@@ -173,6 +173,33 @@ Cron entry installed (previous crontab backed up to `~/.cache/arh-backups/`; the
 
 Expect the first real progress on the next sitting, when the daily pool has refilled: baseline reaching 48/48 within ~2 sittings, then the intervention arm.
 
+## Phase 6 repro gate verified + R_struct was silently measuring nothing (2026-07-29)
+
+**Clean-clone repro verified** (the Phase 6 completion criterion). From `git clone` into a fresh directory, with **no `.env` and no API key**: `uv sync --locked` resolves, `pytest -q` is green, and `arh audit`, `arh run --dry-run`, `arh metrics --from results/raw/sample_episode.jsonl` and `arh report` all succeed. So the repo stands on its own; nothing needed was left uncommitted.
+
+**The `struct` perturbation was a no-op, and it reported a perfect score for it.** `perturb/structural.py` did not exist, and — the actual defect — nothing connected `perturbation="struct"` to `obs_format="yaml"`. The two were independent parameters: `render_observation` accepted a format, `run_episode` accepted an `obs_format` defaulting to JSON, and the perturbation label never touched it. Demonstrated before fixing:
+
+```
+baseline tool_sequence == struct tool_sequence: True
+baseline api_calls 7   struct api_calls 7
+R_struct reported as: 1.0   -> folded into R_Rob: 1.0
+```
+
+So the struct arm would have produced episodes byte-identical to baseline, scored `R_struct = 1.0` ("perfectly robust to observation format") on an agent whose observations were never perturbed, and averaged that 1.0 straight into `R_Rob` — inflating one of the three headline dimensions with a measurement that never happened. Nothing in the output would have shown it; the episodes look entirely normal.
+
+Fixed by giving the perturbation→encoding mapping one authoritative home: `perturb/structural.py` now owns `OBS_FORMAT_BY_PERTURBATION` (every arm listed explicitly, so a new perturbation forces a decision instead of falling through to JSON) plus the deterministic YAML writer, which moved out of `agent/graph.py`. `run_episode` derives `obs_format` from the perturbation, with an explicit argument still winning for tests that exercise an encoding directly.
+
+The regression test asserts **the observation the model actually received**, because that is the only thing that catches this class of bug — episode outcomes, action counts and tool sequences all look correct either way:
+
+```
+none    observation -> '{"ok": true, "result": {"rows": 1, "table": "report1"}}'
+struct  observation -> 'ok: true\nresult:\n  rows: 1\n  table: "report1"'
+```
+
+`struct` is wired as a real arm but **excluded from `DEFAULT_ARMS`**: `R_struct` is optional in `R_Rob = mean(R_prompt, R_fault [, R_struct])`, and the arm is another ~1,400 calls — three more days against the 500/day ceiling — which should not be added to the schedule silently. Opt in with `arh campaign --arms baseline,intervention,prompt,fault,struct`.
+
+The YAML writer is hand-rolled rather than PyYAML on purpose: the perturbation needs a *recognisably different encoding*, not YAML conformance, and a dependency whose default flow style could change between versions would quietly alter the perturbation between campaigns.
+
 ## Phase 6a — Report generator (2026-07-29)
 
 `arh/report/{plots,tables}.py` + `arh report` (spends nothing; reads `metrics.json`, not raw episodes, so a figure can never disagree with a recorded metric). CI now renders the report from the committed metrics with no credentials. `uv run pytest -q` → **166 passed** (16 new). The README itself is still unwritten — it needs the campaign's real numbers, which is Phase 6b.
