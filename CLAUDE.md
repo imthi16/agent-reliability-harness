@@ -202,6 +202,7 @@ AUDIT.md  PROGRESS.md  README.md
 - 3 domains × 4 horizon buckets **B ∈ {5, 10, 20, 40}** required tool-steps × 3 tasks = **36 tasks**. Longer-bucket tasks are compositions of shorter ones (dependent steps — one wrong intermediate poisons the rest; this is the point).
 - Every task: instruction, tool whitelist, seeded initial state, deterministic checker, and 3 committed instruction paraphrases (generate once with VERIFIER_MODEL, then freeze in `paraphrases.json` — never regenerate at eval time).
 - Configs: `smoke` = 12 tasks (one per domain × bucket), K=4, T7 only → must complete end-to-end for < a few USD; `full` = 36 tasks, K=8, both temps. **Always run smoke to completion and inspect metrics before authorizing full.** Abort any run that projects past `ARH_BUDGET_USD` (track cumulative token spend per episode).
+- **`cost_usd` is notional, and the cap is campaign-wide.** Gemini prices were verified against ai.google.dev/gemini-api/docs/pricing on 2026-07-29 (`gemini-3.1-flash-lite` = $0.25/$1.50 per Mtok, standard tier, text) and the 16 pre-existing episodes backfilled with `scripts/backfill_cost.py`. The figure is what the tokens *would* cost at published prices — free-tier requests are billed $0, so the binding real constraint stays quota. `ARH_BUDGET_USD` therefore bounds notional spend, counted across the whole campaign (all sittings, all arms), not per sitting. The smoke study is **~$8.60 notional against the $5.00 default**, so finishing it needs the cap raised; `arh campaign` prints the projection and warns before spending.
 
 ## Metric formulas (exact — implement precisely; unit-test each against hand-computed fixtures)
 
@@ -217,7 +218,8 @@ Report the full curve k = 1..K. Headline = pass^1 vs pass^K.
 
 **Consistency dimension** `R_Con = (1/3)·C_out + (1/3)·(C_traj_d + C_traj_s)/2 + (1/3)·C_res` (category weighting per HAL):
 
-- `C_out`: per task, `p̂_t = c_t/K`, sample variance `σ̂²_t = Σ(y−p̂_t)²/(K−1)`; `C_out,t = clip(1 − σ̂²_t/(p̂_t(1−p̂_t)+ε), 0, 1)`; average over tasks. (ε=1e-9; if p̂_t ∈ {0,1}, score = 1.)
+- `C_out`: per task, `p̂_t = c_t/K`; **`C_out,t = 1 − p̂_t(1−p̂_t)/0.25 = (2p̂_t − 1)²`**; average over tasks. The Bernoulli variance is normalised by its *maximum* (0.25), so the score is graded: 1 when all runs agree, 0 at p̂=0.5, 0.25 at p̂=0.75. Needs no ε and no clipping. A task with K<2 is skipped, not scored 1 — one run cannot evidence consistency.
+  **Corrected 2026-07-29 against hal.cs.princeton.edu/reliability/methodology.** This file previously specified `clip(1 − σ̂²/(p̂(1−p̂)+ε), 0, 1)` with σ̂² the sample variance. That is a different quantity and it degenerates: for binary outcomes `Σ(y−p̂)² = K·p̂(1−p̂)` exactly, so the ratio is always `K/(K−1) > 1` and the clip floors every non-unanimous task at 0 — a unanimity indicator, not a variance ratio. Do not "restore" it.
 - `C_traj_d`: over pairs of **successful** runs of a task, Jensen–Shannon distance between action-frequency distributions; `C_traj_d = 1 − mean(d_JS)` (d_JS = sqrt of JS divergence, log base 2 so d_JS ∈ [0,1]).
 - `C_traj_s`: `1 − Levenshtein(seq_a, seq_b)/max(|a|,|b|)` averaged over successful pairs (sequence = ordered tool names).
 - `C_res`: per resource r ∈ {cost, wall time, api_calls, n_actions, error_count}: CV_r = σ/μ across runs; `C_res = exp(−mean(CV_r))`.

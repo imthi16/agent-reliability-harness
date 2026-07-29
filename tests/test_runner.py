@@ -161,9 +161,30 @@ def test_parse_confidence(text, expected):
     assert parse_confidence(text) == expected
 
 
-def test_cost_is_none_for_unpriced_models_never_guessed():
+def test_cost_uses_verified_prices():
+    """Prices read from ai.google.dev/gemini-api/docs/pricing (standard tier, text)
+    on 2026-07-29. Gemini was deliberately unpriced until then."""
     assert cost_usd("claude-haiku-4-5-20251001", 1_000_000, 0) == pytest.approx(1.00)
-    assert cost_usd("gemini-3.5-flash", 1_000_000, 1_000_000) is None
+    assert cost_usd("gemini-3.1-flash-lite", 1_000_000, 0) == pytest.approx(0.25)
+    assert cost_usd("gemini-3.1-flash-lite", 0, 1_000_000) == pytest.approx(1.50)
+    assert cost_usd("gemini-3.5-flash", 1_000_000, 1_000_000) == pytest.approx(10.50)
+
+
+def test_cost_is_none_for_unpriced_models_never_guessed():
+    """An unlisted model records null, not an extrapolation from a similar one."""
+    assert cost_usd("gemini-9-hypothetical", 1_000_000, 1_000_000) is None
+    assert cost_usd("", 100, 100) is None
+
+
+def test_reasoning_tokens_are_not_billed_twice(suite):
+    """LangChain reports reasoning as a breakdown of output_tokens, not in addition.
+
+    Adding reasoning_tokens on top would inflate a thinking-heavy episode's cost.
+    """
+    task = suite["pipeline-b05-t1"]
+    rec = run_episode(task, ReplayModel(task.solution))
+    expected = cost_usd(rec.agent_model, rec.input_tokens, rec.output_tokens)
+    assert rec.cost_usd == pytest.approx(expected)
 
 
 # ------------------------------------------------------------------ persistence

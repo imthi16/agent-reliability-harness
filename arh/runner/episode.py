@@ -38,17 +38,36 @@ from arh.tasks.perturb.structural import obs_format_for
 from arh.tasks.schema import Task
 
 PRICES_USD_PER_MTOK: dict[str, tuple[float, float]] = {
-    # (input, output). Anthropic figures are from the published price list.
+    # (input, output) USD per million tokens.
+    #
+    # Anthropic figures are from the published price list. Gemini figures were
+    # read from ai.google.dev/gemini-api/docs/pricing on 2026-07-29 — the
+    # **standard tier, text** rates, which is what this harness uses (no batch,
+    # no flex, no priority; no audio input).
+    #
+    # An unlisted model still records cost_usd=None rather than a guess: CLAUDE.md
+    # forbids estimated metric values and cost feeds C_res. Token counts are always
+    # recorded, so adding a price recomputes historical cost retroactively — which
+    # is exactly what happened here for the 16 episodes collected before this.
     "claude-haiku-4-5-20251001": (1.00, 5.00),
     "claude-sonnet-4-6": (3.00, 15.00),
-    # Gemini prices are deliberately absent until verified against
-    # ai.google.dev/pricing. An unpriced model records cost_usd=None rather
-    # than a guess — CLAUDE.md forbids estimated metric values, and cost feeds
-    # C_res. Token counts are always recorded, so cost is recomputable later.
+    "gemini-3.1-flash-lite": (0.25, 1.50),      # agent under test
+    "gemini-3.5-flash": (1.50, 9.00),           # verifier
+    "gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini-3.6-flash": (1.50, 7.50),
+    "gemini-3-flash-preview": (0.50, 3.00),
 }
 
 
 def cost_usd(model: str, input_tokens: int, output_tokens: int) -> float | None:
+    """Episode cost, or None for a model with no verified price.
+
+    `output_tokens` already includes Gemini's billed thinking tokens — LangChain
+    reports reasoning under `output_token_details.reasoning` as a *breakdown* of
+    the output total, not in addition to it. `reasoning_tokens` is recorded
+    separately for analysis and must not be added here, or a thinking-heavy
+    episode is billed twice.
+    """
     price = PRICES_USD_PER_MTOK.get(model)
     if price is None:
         return None

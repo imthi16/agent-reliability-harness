@@ -8,7 +8,7 @@ in the output and fatal to the finding.
 
 import pytest
 
-from arh.config import PLANS
+from arh.config import PLANS, get_settings
 from arh.runner.orchestrate import (
     is_quota_error,
     plan_campaign,
@@ -376,3 +376,89 @@ def test_timeouts_are_scored_but_counted_separately(tmp_path, patched):
     assert len(read_records(out)) == 4
     assert sum(1 for r in read_records(out) if r.failure_mode == "timeout") == 2
     assert all("wall clock" in line for line in result.timeout_episodes)
+
+
+# ------------------------------------------------------------------ cost cap
+
+
+class _PricedStub:
+    """Records a fixed notional cost per episode."""
+
+    def __init__(self, cost=1.0):
+        self.cost = cost
+        self.calls = 0
+
+    def __call__(self, task, model, **kw):
+        from arh.runner.episode import episode_id
+        from arh.runner.record import EpisodeRecord
+        self.calls += 1
+        return EpisodeRecord(
+            episode_id=episode_id(task, kw["k_index"], kw["temperature"],
+                                  kw["perturbation"], kw["intervention"]),
+            task_id=task.task_id, domain=task.domain, bucket=task.bucket,
+            variant=task.variant, seed=task.seed, k_index=kw["k_index"],
+            temperature=kw["temperature"], perturbation=kw["perturbation"],
+            intervention=kw["intervention"], success=True, api_calls=3,
+            cost_usd=self.cost,
+        )
+
+
+def test_budget_stop_is_flagged_not_silent(tmp_path, patched, monkeypatch):
+    """A bare `break` on the cost cap is indistinguishable from 'campaign finished'.
+
+    It also could not fire before Gemini prices were verified, so the path was
+    never exercised: cost_usd was None for every episode.
+    """
+    monkeypatch.setenv("ARH_BUDGET_USD", "3.0")
+    get_settings.cache_clear()
+
+    out = tmp_path / "e.jsonl"
+    patched(_PricedStub(cost=1.0))
+    result = run_campaign("smoke", out)
+
+    assert result.stopped_on_budget is True
+    assert result.stopped_on_quota is False
+    assert result.completed == 4, "stops once cumulative cost exceeds the cap"
+    assert result.remaining == 44
+    get_settings.cache_clear()
+
+
+def test_budget_cap_counts_the_whole_campaign_not_one_sitting(tmp_path, patched, monkeypatch):
+    """CLAUDE.md calls ARH_BUDGET_USD a 'hard cost cap per campaign'.
+
+    Counting only the current sitting made it unable to do that job: a resumable
+    study of many cheap sittings would sail past the cap, which is exactly the
+    shape of this campaign (~12 sittings at well under $1 each against a $5 cap).
+    """
+    monkeypatch.setenv("ARH_BUDGET_USD", "3.0")
+    get_settings.cache_clear()
+
+    out = tmp_path / "e.jsonl"
+    patched(_PricedStub(cost=1.0))
+
+    first = run_campaign("smoke", out, max_episodes=2)
+    assert first.stopped_on_budget is False, "2 x $1 is under the $3 cap"
+    assert first.cost_before == pytest.approx(0.0)
+
+    second = run_campaign("smoke", out, max_episodes=5)
+    assert second.cost_before == pytest.approx(2.0), "must see the earlier sitting's spend"
+    assert second.stopped_on_budget is True
+    assert len(read_records(out)) < 7, "the cap bit partway through the second sitting"
+    get_settings.cache_clear()
+
+
+def test_projection_reports_cost_from_measured_episodes(tmp_path, patched):
+    out = tmp_path / "e.jsonl"
+    patched(_PricedStub(cost=0.5))
+    run_campaign("smoke", out, max_episodes=4)
+
+    proj = projection("smoke", out)
+    assert proj["cost_so_far_usd"] == pytest.approx(2.0)
+    assert proj["est_cost_usd"] == pytest.approx(0.5 * proj["episodes_pending"])
+
+
+def test_projection_has_no_cost_basis_before_any_episode(tmp_path):
+    """A projection with nothing to extrapolate from is null, not a guess."""
+    proj = projection("smoke", tmp_path / "none.jsonl")
+    assert proj["est_cost_usd"] is None
+    assert proj["cost_so_far_usd"] == 0.0

@@ -132,6 +132,37 @@ The intervention gates *executed steps*, so it cannot detect **premature complet
 
 Next: resume the control arm daily to 48 episodes, then run `arh experiment --config smoke --yes` on the same tasks/seeds/K and read `results/experiment.json` once. No tuning before the first read-out (EXPERIMENT.md §1).
 
+## Two flagged uncertainties resolved against their sources (2026-07-29)
+
+Both were open TODOs in this file. Both are now checked against the primary source rather than reasoned about. `uv run pytest -q` → **226 passed**.
+
+### `C_out` — CLAUDE.md misquoted HAL, and the implementation reproduced the misquote
+
+Phase 3 flagged: "*`C_out` is degenerate for binary outcomes … worth checking against hal.cs.princeton.edu/reliability/methodology before the write-up claims it is a variance ratio.*" Checked. The published formula is:
+
+```
+C_out,t = 1 − p̂_t(1 − p̂_t)/0.25 = (2p̂_t − 1)²
+```
+
+HAL normalises the Bernoulli variance by its **maximum** (0.25). CLAUDE.md specified `clip(1 − σ̂²/(p̂(1−p̂)+ε), 0, 1)` with σ̂² the *sample* variance — a different quantity that degenerates, because for binary outcomes `Σ(y−p̂)² = K·p̂(1−p̂)` exactly, so the ratio is always `K/(K−1) > 1` and the clip floors every non-unanimous task at 0. The degeneracy was real; the formula was simply the wrong one. The correct expression is graded and needs no ε and no clipping: 1 when runs agree, 0 at p̂=0.5, 0.25 at p̂=0.75.
+
+Effect on the current data: **C_out 0.500 → 0.625**, R_Con 0.738 → 0.775, R 0.869 → 0.887. Corrected in `consistency.py` *and* in CLAUDE.md, which is the copy a future session would trust. Tests now pin hand-computed values from `(2p̂−1)²` at five different p̂, plus symmetry (failing consistently is as *consistent* as passing consistently) and the K<2 → None guard — without which our two K=1 tasks would each score a spurious 1.0.
+
+`C_traj_d`, `C_traj_s` and the 1/3-per-category weighting match the source as implemented. `C_res` matches in substance; the page indexes the CV sum by `k` where CLAUDE.md indexes by resource, which reads like a typo on their side — kept the per-resource mean.
+
+### Gemini prices verified, and the budget guard was not doing its job
+
+Prices read from ai.google.dev/gemini-api/docs/pricing (standard tier, text): `gemini-3.1-flash-lite` $0.25/$1.50 per Mtok, `gemini-3.5-flash` $1.50/$9.00. `cost_usd` was `None` for every Gemini episode precisely so it could be filled in retroactively once verified — `scripts/backfill_cost.py` did that for the 16 recorded episodes (idempotent, touches only the derived field, writes via a temp file). Total so far: **$0.5513**.
+
+That backfill was not cosmetic. `cost_usd` is one of five resources in `C_res`, and `c_res` skips `None` — so a task with two pre-pricing and two post-pricing runs would have computed its cost CV over half its runs, a variability estimate on a non-random subset. **C_res 0.856 → 0.842** with cost uniformly available.
+
+Adding prices then exposed two defects in the budget guard, both invisible while cost was always `None`:
+
+- **It was silent.** A bare `break` on the cap is indistinguishable from "campaign finished" in the output. Now `stopped_on_budget`, an explicit message, and exit 5.
+- **It was per-sitting, while `config.py` documents "hard cost cap per campaign".** `CampaignResult.cost_usd` resets every run, so a resumable study of many cheap sittings sails straight past the cap — exactly this campaign's shape (~12 sittings well under $1 each against a $5 cap). Now counts `campaign_cost_usd(out_path)` from disk plus the current sitting.
+
+**Semantics worth stating plainly: `cost_usd` is notional.** It is what the tokens would cost at published prices; free-tier requests are billed $0, so the real constraint remains quota. The cap therefore bounds notional spend — and the smoke study is **~$8.60 notional against the $5.00 default**, so it *will* halt with work remaining unless `ARH_BUDGET_USD` is raised. `arh campaign` now prints `recorded + projected = total (cap)` with the notional caveat and warns up front, per CLAUDE.md's rule about printing the projection before spending. The projection is built from measured per-bucket means, not one flat average, because a b40 episode costs ~10x a b05 one ($0.091 vs $0.0089) and the remaining work is bucket-skewed. It independently reproduced the $8.05 figure computed by hand.
+
 ## A batched turn silently truncated the trajectory (2026-07-29)
 
 Found by testing a comment instead of trusting it. `models.py` asserted "The graph handles multi-call turns correctly regardless; see tool_node." It did not.

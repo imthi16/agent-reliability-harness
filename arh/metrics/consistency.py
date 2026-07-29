@@ -37,27 +37,35 @@ def _cv(values: Sequence[float]) -> float | None:
 
 
 def c_out_task(outcomes: Sequence[bool]) -> float | None:
-    """Per-task outcome consistency.
+    """Per-task outcome consistency, per HAL's published formula.
 
-        p_t = c_t/K ;  sigma^2 = sum (y - p_t)^2 / (K-1)
-        C_out,t = clip(1 - sigma^2 / (p_t(1-p_t) + eps), 0, 1)
+        p_t = c_t/K
+        C_out,t = 1 - p_t(1 - p_t)/0.25 = (2 p_t - 1)^2
 
-    with score 1 when p_t is 0 or 1.
+    The Bernoulli variance `p(1-p)` is normalised by its **maximum**, 0.25 — not
+    by itself. So the score is graded and depends only on p_t: 1 when every run
+    agrees, 0 at p_t = 0.5, and 0.25 at p_t = 0.75 or 0.25. No clipping or epsilon
+    is needed; the expression is already in [0, 1].
 
-    NOTE: for binary outcomes sum(y - p)^2 = K p(1-p) exactly, so the ratio is
-    always K/(K-1) whenever 0 < p < 1. The formula therefore only ever returns
-    1 (all runs agree) or 0 (they do not) — it is a unanimity indicator, not a
-    graded score. Implemented as specified; see tests, which pin this behaviour.
+    **This corrects the formula given in CLAUDE.md**, which specified
+    `clip(1 - sigma^2/(p(1-p) + eps), 0, 1)` with sigma^2 the sample variance.
+    That is a different quantity and it degenerates: for binary outcomes
+    `sum (y-p)^2 == K p(1-p)` exactly, so the ratio is always `K/(K-1) > 1`
+    whenever `0 < p < 1`, and the clip floors every non-unanimous task at 0 —
+    a unanimity indicator rather than a graded score. PROGRESS.md flagged the
+    discrepancy as needing a check against the source; the source
+    (hal.cs.princeton.edu/reliability/methodology) gives the formula above.
+
+    `K < 2` returns None rather than a score. The expression alone would yield 1.0
+    for a single run, since p_t is then necessarily 0 or 1 — claiming perfect
+    consistency from one observation. That matters concretely for a partially
+    complete campaign, where some tasks still have K=1.
     """
     K = len(outcomes)
     if K < 2:
         return None
-    c_t = sum(bool(y) for y in outcomes)
-    p_t = c_t / K
-    if p_t in (0.0, 1.0):
-        return 1.0
-    var = sum((float(y) - p_t) ** 2 for y in outcomes) / (K - 1)
-    return _clip01(1.0 - var / (p_t * (1.0 - p_t) + EPSILON))
+    p_t = sum(bool(y) for y in outcomes) / K
+    return (2.0 * p_t - 1.0) ** 2
 
 
 def c_out(by_task: dict[str, list[bool]]) -> float | None:

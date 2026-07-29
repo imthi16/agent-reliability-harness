@@ -126,20 +126,52 @@ def test_c_out_is_one_when_runs_are_unanimous():
     assert c_out_task([False] * 4) == 1.0
 
 
-def test_c_out_is_zero_for_any_disagreement():
-    """Documented degeneracy: for binary outcomes the ratio is always K/(K-1).
+@pytest.mark.parametrize("outcomes,p_hat,expected", [
+    ([True, False], 0.5, 0.0),                                  # (2*0.5-1)^2
+    ([True, True, True, False], 0.75, 0.25),                    # (2*0.75-1)^2
+    ([True, False, False, False], 0.25, 0.25),                  # symmetric
+    ([True] * 3 + [False] * 5, 0.375, 0.0625),                  # (2*0.375-1)^2
+    ([True] * 7 + [False], 0.875, 0.5625),                      # (2*0.875-1)^2
+])
+def test_c_out_is_graded_in_p_hat(outcomes, p_hat, expected):
+    """HAL normalises the Bernoulli variance by its MAXIMUM (0.25), not by itself:
 
-    sum (y - p)^2 == K p (1-p) exactly, so sigma^2/(p(1-p)) == K/(K-1) > 1 and
-    the clip floors the score at 0 for every non-unanimous task. C_out is a
-    unanimity indicator, not a graded score. Pinned so a future refactor that
-    'fixes' it has to be a deliberate decision.
+        C_out,t = 1 - p(1-p)/0.25 = (2p - 1)^2
+
+    Values hand-computed from that identity. This is the corrected formula —
+    CLAUDE.md specified sample-variance / p(1-p), which for binary outcomes is
+    always K/(K-1) and collapses to a 0-or-1 unanimity indicator. Checked against
+    hal.cs.princeton.edu/reliability/methodology.
     """
-    assert c_out_task([True, True, True, False]) == 0.0
-    assert c_out_task([True, False]) == 0.0
+    assert sum(outcomes) / len(outcomes) == pytest.approx(p_hat)
+    assert c_out_task(outcomes) == pytest.approx(expected)
+    assert c_out_task(outcomes) == pytest.approx(1 - p_hat * (1 - p_hat) / 0.25)
+
+
+def test_c_out_is_symmetric_around_a_coin_flip():
+    """Consistently failing is as *consistent* as consistently passing — the metric
+    measures agreement between runs, not quality."""
+    assert c_out_task([True] * 3 + [False]) == c_out_task([False] * 3 + [True])
+    assert c_out_task([True, False]) == 0.0, "a coin flip is minimally consistent"
+
+
+def test_c_out_is_none_for_a_single_run():
+    """(2p-1)^2 would return 1.0 for K=1, since p is then 0 or 1 — perfect
+    consistency claimed from one observation. Partially complete campaigns have
+    K=1 tasks, so this must not score."""
+    assert c_out_task([True]) is None
+    assert c_out_task([False]) is None
+    assert c_out_task([]) is None
 
 
 def test_c_out_averages_over_tasks():
+    # a: p=1 -> 1.0 ;  b: p=0.5 -> 0.0  =>  mean 0.5
     assert c_out({"a": [True] * 4, "b": [True, False, True, False]}) == pytest.approx(0.5)
+
+
+def test_c_out_skips_unscoreable_tasks_rather_than_zeroing_them():
+    """A K=1 task must not drag the average toward either extreme."""
+    assert c_out({"a": [True] * 4, "b": [True]}) == pytest.approx(1.0)
 
 
 # ============================================================ consistency: trajectory

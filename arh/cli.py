@@ -116,7 +116,26 @@ def _cmd_campaign(args) -> int:
     total_calls = sum(r["est_model_calls_observed"] for r in rows
                       if r["episodes_pending"])
     print(f"\n{total_pending} episodes pending, ~{total_calls} model calls remaining")
-    print(f"budget cap: ${settings.arh_budget_usd:.2f}")
+
+    spent = rows[0]["cost_so_far_usd"] if rows else 0.0
+    projected = sum(r["est_cost_usd"] or 0.0 for r in rows if r["episodes_pending"])
+    have_basis = any(r["est_cost_usd"] is not None for r in rows)
+    budget = settings.arh_budget_usd
+    if have_basis:
+        print(f"notional cost: ${spent:.2f} recorded + ~${projected:.2f} projected "
+              f"= ~${spent + projected:.2f}   (budget cap ${budget:.2f})")
+        print("  'notional' = published standard-tier token prices. Free-tier requests "
+              "are not billed, so actual spend is $0 while the quota lasts.")
+        if spent + projected > budget:
+            # CLAUDE.md: print the projection and abort anything that projects past
+            # the cap. Said up front rather than discovered two-thirds through.
+            print(f"\nWARNING: the projection exceeds ARH_BUDGET_USD (${budget:.2f}). "
+                  f"The campaign will stop at the cap with work remaining.\n"
+                  f"         Raise it (ARH_BUDGET_USD=10) to complete the study, or "
+                  f"accept the halt.", file=sys.stderr)
+    else:
+        print(f"notional cost: no recorded episodes yet, so no projection basis "
+              f"(budget cap ${budget:.2f})")
 
     if args.dry_run:
         return 0
@@ -156,6 +175,13 @@ def _cmd_campaign(args) -> int:
         print("\nSTOPPED: daily provider quota exhausted. No partial episode was recorded.")
         print("Re-run this same command later; it re-spends nothing.")
         return 3
+    if totals["stopped_on_budget"]:
+        print(f"\nSTOPPED: notional cost reached the ARH_BUDGET_USD cap "
+              f"(${get_settings().arh_budget_usd:.2f}) with {totals['remaining']} "
+              f"episodes remaining.")
+        print("Nothing was actually billed if you are on the free tier — the cap "
+              "counts published token prices. Raise ARH_BUDGET_USD to continue.")
+        return 5
     if totals["remaining"] == 0:
         print("\nall selected arms complete. Next: `arh metrics` then `arh report`.")
     return 0

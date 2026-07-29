@@ -28,7 +28,7 @@ any of it.
 
 - **pass^1 = 0.917**; no pass^k curve yet — at least one task has only K=1 run, so the collapse is not yet measurable
 - effective per-step success **p̂ = 0.998** → **H50 = 444.7 steps**   (i.i.d. fit R² = -0.54)
-- overall **R = 0.869**  R_Con = 0.738  R_Pred = 1.000  R_Rob = null
+- overall **R = 0.887**  R_Con = 0.775  R_Pred = 1.000  R_Rob = null
 - computed from **16 baseline episodes** (16 total), models: gemini-3.1-flash-lite
 - ⚠️ the i.i.d. `p^n` model fits **worse than a horizontal line** (R² < 0): decay here is not independent per-step compounding.
 - incomplete: R_Rob: not computable from the episodes present
@@ -37,10 +37,10 @@ any of it.
 
 | dimension | metric | value | definition |
 |---|---|---|---|
-| Consistency | `C_out` | 0.500 | outcome agreement across the K repeats |
+| Consistency | `C_out` | 0.625 | outcome agreement across the K repeats |
 | Consistency | `C_traj_d` | 0.882 | 1 − mean Jensen–Shannon distance between action-frequency distributions |
 | Consistency | `C_traj_s` | 0.834 | 1 − normalised Levenshtein distance between tool sequences |
-| Consistency | `C_res` | 0.856 | exp(−mean CV) over cost, wall time, api_calls, n_actions, error_count |
+| Consistency | `C_res` | 0.842 | exp(−mean CV) over cost, wall time, api_calls, n_actions, error_count |
 | Consistency | `C_conf` | 0.846 | exp(−CV of confidence) — reported, excluded from R_Con per HAL |
 | Predictability | `P_brier` | 1.000 | 1 − mean squared error of self-reported confidence |
 | Predictability | `P_cal` | 1.000 | 1 − ECE over 10 equal-width confidence bins |
@@ -48,10 +48,10 @@ any of it.
 | Robustness | `R_prompt` | null | accuracy retained under the committed instruction paraphrases |
 | Robustness | `R_fault` | null | accuracy retained under 15% transient tool faults |
 | Robustness | `R_struct` | null | accuracy retained with observations rendered as YAML (stretch) |
-| **Consistency** | **`R_Con`** | **0.738** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
+| **Consistency** | **`R_Con`** | **0.775** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
 | **Predictability** | **`R_Pred`** | **1.000** | `P_brier` |
 | **Robustness** | **`R_Rob`** | **null** | `mean(R_prompt, R_fault [, R_struct])` |
-| **Overall** | **`R`** | **0.869** | `(R_Con + R_Pred + R_Rob) / 3` |
+| **Overall** | **`R`** | **0.887** | `(R_Con + R_Pred + R_Rob) / 3` |
 
 ## pass^k curve
 
@@ -77,7 +77,7 @@ _the intervention arm has not run — no before/after numbers exist. See EXPERIM
 
 ---
 
-_Generated from `results/metrics.json` (git `f674d3a`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `2bad40c`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 

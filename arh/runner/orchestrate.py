@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import itertools
 import os
+from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,7 +27,7 @@ from typing import Callable, Iterator
 from arh.agent.models import make_model
 from arh.config import OBSERVED_CALL_MULTIPLIER, PLANS, get_settings
 from arh.runner.episode import episode_id, run_episode
-from arh.runner.record import EpisodeRecord, EpisodeWriter
+from arh.runner.record import EpisodeRecord, EpisodeWriter, read_records
 from arh.tasks import select_tasks
 from arh.tasks.schema import Task
 
@@ -129,6 +130,8 @@ class CampaignResult:
     # counted separately and reported instead of vanishing into pass^k.
     timeouts: int = 0
     timeout_episodes: list[str] = field(default_factory=list)
+    stopped_on_budget: bool = False
+    cost_before: float = 0.0        # notional cost already recorded before this sitting
 
     @property
     def done(self) -> bool:
@@ -164,7 +167,12 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
     pending = [w for w in items if w.episode_id not in done_ids]
     result = CampaignResult(skipped=len(items) - len(pending), remaining=len(pending))
 
+    # The cap is documented as "per campaign", so it has to count what the campaign
+    # already spent, not just this sitting. Resetting per sitting made it unable to
+    # do its documented job: the smoke study is ~$8 notional against a $5 cap, yet
+    # no single ~$0.5 sitting would ever trip it.
     budget = settings.arh_budget_usd
+    result.cost_before = campaign_cost_usd(out_path)
     # Built once, not per episode: the verifier shares the process-wide rate
     # limiter, and its calls come out of the same provider quota as the agent's.
     verifier = make_model(0.0, role="verifier") if (intervention and use_verifier_model) else None
@@ -211,8 +219,12 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
         if on_episode:
             on_episode(record)
 
-        if record.cost_usd is not None and result.cost_usd > budget:
-            break   # hard cost cap; unpriced models are bounded by quota instead
+        if record.cost_usd is not None and result.cost_before + result.cost_usd > budget:
+            # Hard cost cap, flagged rather than a bare `break`: a silent stop is
+            # indistinguishable from "campaign finished" in the output, and this one
+            # can now actually fire. Unpriced models are bounded by quota instead.
+            result.stopped_on_budget = True
+            break
 
     return result
 
@@ -270,7 +282,7 @@ def run_all_arms(
     selected = [(n, kw) for n, kw in ARMS if n in wanted]
     totals = {"completed": 0, "succeeded": 0, "calls_made": 0, "discarded": 0,
               "timeouts": 0, "timeout_episodes": [], "remaining": 0,
-              "stopped_on_quota": False, "arms": {}}
+              "stopped_on_quota": False, "stopped_on_budget": False, "arms": {}}
 
     for name, kw in selected:
         pending = projection(config, out_path, **kw)["episodes_pending"]
@@ -286,6 +298,7 @@ def run_all_arms(
         totals["discarded"] += result.discarded
         totals["timeouts"] += result.timeouts
         totals["timeout_episodes"] += result.timeout_episodes
+        totals["stopped_on_budget"] = totals["stopped_on_budget"] or result.stopped_on_budget
         totals["arms"][name] = {"skipped": False, "completed": result.completed,
                                 "remaining": result.remaining,
                                 "stopped_on_quota": result.stopped_on_quota}
@@ -294,11 +307,36 @@ def run_all_arms(
         if result.stopped_on_quota:
             totals["stopped_on_quota"] = True
             break       # the daily pool is gone; every later arm would 429 too
+        if result.stopped_on_budget:
+            break       # the cap is campaign-wide, so later arms cannot proceed either
 
     totals["remaining"] = sum(
         projection(config, out_path, **kw)["episodes_pending"] for _, kw in selected
     )
     return totals
+
+
+def campaign_cost_usd(out_path: Path) -> float:
+    """Notional cost already recorded, across every arm in this campaign's sink."""
+    if not out_path.exists():
+        return 0.0
+    return sum(r.cost_usd or 0.0 for r in read_records(out_path))
+
+
+def observed_cost_per_bucket(out_path: Path) -> dict[int, float]:
+    """Mean recorded cost per episode, per bucket — the basis for a projection.
+
+    Measured, not assumed: cost per episode rises steeply with horizon (a b40
+    episode costs ~10x a b05 one), so a single per-episode average would badly
+    misprice a campaign whose remaining work is bucket-skewed.
+    """
+    if not out_path.exists():
+        return {}
+    by_bucket: dict[int, list[float]] = defaultdict(list)
+    for r in read_records(out_path):
+        if r.cost_usd is not None:
+            by_bucket[r.bucket].append(r.cost_usd)
+    return {b: sum(v) / len(v) for b, v in by_bucket.items() if v}
 
 
 def projection(config: str, out_path: Path,
@@ -309,11 +347,23 @@ def projection(config: str, out_path: Path,
     done = EpisodeWriter(out_path).completed_ids()
     pending = [w for w in items if w.episode_id not in done]
     canonical = sum(w.est_calls for w in pending)
+
+    # Cost projection from measured per-bucket means. None when nothing has been
+    # recorded yet — a projection with no basis is a guess, and CLAUDE.md forbids
+    # inventing one. Buckets with no history fall back to the overall mean.
+    per_bucket = observed_cost_per_bucket(out_path)
+    est_cost = None
+    if per_bucket:
+        fallback = sum(per_bucket.values()) / len(per_bucket)
+        est_cost = sum(per_bucket.get(w.task.bucket, fallback) for w in pending)
+
     return {
         "episodes_total": len(items),
         "episodes_done": len(items) - len(pending),
         "episodes_pending": len(pending),
         "est_model_calls": canonical,                       # lower bound
         "est_model_calls_observed": int(canonical * OBSERVED_CALL_MULTIPLIER),
+        "est_cost_usd": est_cost,                           # notional, standard tier
+        "cost_so_far_usd": campaign_cost_usd(out_path),
         "buckets": sorted({w.task.bucket for w in items}),
     }
