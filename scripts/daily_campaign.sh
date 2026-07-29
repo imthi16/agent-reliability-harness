@@ -64,6 +64,40 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
   uv run arh metrics
   uv run arh report --inject README.md
 
+  # Commit the evidence pack, but ONLY when new episodes actually landed.
+  #
+  # Gated on episodes.jsonl rather than on "anything changed": metrics.json carries
+  # a fresh `generated_at` on every recompute, so an "any diff" gate would commit a
+  # timestamp every four hours and bury the real data commits in noise.
+  #
+  # Tests run first. An unattended commit of a state whose suite is red would
+  # record numbers produced by code known to be broken, which is worse than
+  # leaving them uncommitted for a human to look at.
+  if ! git diff --quiet -- results/raw/episodes.jsonl 2>/dev/null; then
+    n_ep=$(grep -c . results/raw/episodes.jsonl 2>/dev/null || echo '?')
+    if uv run pytest -q >/dev/null 2>&1; then
+      git add results README.md
+      git commit -q -m "data: campaign sitting — ${n_ep} episodes recorded
+
+Automated by scripts/daily_campaign.sh. Evidence pack recomputed from
+results/raw/ by \`arh metrics\` and \`arh report\`; no number is hand-entered.
+Full test suite passed before this commit." \
+        && echo "--- committed evidence pack (${n_ep} episodes)"
+    else
+      echo "--- NOT COMMITTED: test suite is failing. New episodes are on disk but"
+      echo "    the code that scored them is broken — investigate before trusting them."
+    fi
+  else
+    echo "--- no new episodes; nothing to commit"
+  fi
+
+  # Completion banner, so finishing is visible without reading the whole log.
+  if uv run arh campaign --dry-run 2>/dev/null | grep -q "^0 episodes pending"; then
+    echo "=== STUDY COMPLETE: every selected arm has finished. ==="
+    echo "    Read results/report.md and the README headline; then EXPERIMENT.md §6"
+    echo "    is the section still waiting on a human to write up."
+  fi
+
   echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) sitting finished (exit $status) ==="
 } >>"$LOG" 2>&1
 
