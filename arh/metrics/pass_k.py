@@ -55,6 +55,22 @@ def pass_k_curve(records: Iterable[EpisodeRecord], k_max: int | None = None) -> 
     return {k: pass_hat_k(outcomes, k) for k in range(1, upper + 1)}
 
 
+def pass_k_curve_by_bucket(records: Iterable[EpisodeRecord],
+                           k_max: int | None = None) -> dict[int, dict[int, float]]:
+    """One pass^k curve per horizon bucket.
+
+    The overall curve shows *that* reliability collapses; splitting it by bucket
+    shows the collapse steepening with horizon, which is the actual claim
+    (2603.29231). Each bucket's K is computed independently — a partially complete
+    campaign has more runs at B=5 than at B=40, and forcing a common K would
+    discard the short-bucket evidence.
+    """
+    by_bucket: dict[int, list[EpisodeRecord]] = defaultdict(list)
+    for r in records:
+        by_bucket[r.bucket].append(r)
+    return {bucket: pass_k_curve(rs, k_max) for bucket, rs in sorted(by_bucket.items())}
+
+
 def pass_1_by_bucket(records: Iterable[EpisodeRecord]) -> dict[int, float]:
     """s(B): pass^1 within each horizon bucket — the input to the p-hat fit."""
     by_bucket: dict[int, list[EpisodeRecord]] = defaultdict(list)

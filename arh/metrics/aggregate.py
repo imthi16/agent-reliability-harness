@@ -17,7 +17,12 @@ from typing import Iterable
 
 from arh.metrics.consistency import consistency_profile
 from arh.metrics.horizon import fit_horizon, variance_by_bucket
-from arh.metrics.pass_k import pass_1_by_bucket, pass_k_curve, successes_by_task
+from arh.metrics.pass_k import (
+    pass_1_by_bucket,
+    pass_k_curve,
+    pass_k_curve_by_bucket,
+    successes_by_task,
+)
 from arh.metrics.predictability import predictability_profile
 from arh.metrics.robustness import robustness_profile
 from arh.runner.record import EpisodeRecord, git_sha, read_records
@@ -77,6 +82,10 @@ def compute_metrics(records: Iterable[EpisodeRecord]) -> dict:
             {r.langsmith_project for r in records if r.langsmith_project}
         ),
         "pass_k": {str(k): curve[k] for k in ks},
+        "pass_k_by_bucket": {
+            str(bucket): {str(k): v for k, v in sorted(bucket_curve.items())}
+            for bucket, bucket_curve in pass_k_curve_by_bucket(scored).items()
+        },
         "headline": {
             "pass_1": curve.get(1),
             "pass_k_max": curve.get(ks[-1]) if ks else None,

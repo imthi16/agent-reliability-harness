@@ -27,6 +27,11 @@ jobs:
             --out /tmp/metrics.json
           test -s /tmp/metrics.json
 
+      - name: Report renders from the committed metrics (figures + markdown)
+        run: |
+          uv run arh report --metrics results/metrics.json --out-dir /tmp/report
+          test -s /tmp/report/report.md
+
       - name: Paraphrases are in sync with the wording templates
         run: |
           uv run python -m arh.tasks.perturb.build_paraphrases

@@ -131,3 +131,27 @@ The intervention gates *executed steps*, so it cannot detect **premature complet
 `results/raw/sample_episode.jsonl` (the committed artifact CI recomputes from) holds two *real* smoke-plan cells — `files-b05-t1|k0` and `orders-b05-t1|k0`, same model, ids that are genuinely in `plan_campaign("smoke")`. But `completed_ids()` reads only the campaign sink, so the resumed campaign counted them as pending and would have re-run both. Worse, `read_records` dedupes with "later writes win" and the sample file sorts after `episodes.jsonl`, so the stale pilot record would have overridden the fresh one. Appended them to `episodes.jsonl`; the campaign is now 16/48 and the sample file is a copy of two of its rows rather than a competing source.
 
 Next: resume the control arm daily to 48 episodes, then run `arh experiment --config smoke --yes` on the same tasks/seeds/K and read `results/experiment.json` once. No tuning before the first read-out (EXPERIMENT.md §1).
+
+## Phase 6a — Report generator (2026-07-29)
+
+`arh/report/{plots,tables}.py` + `arh report` (spends nothing; reads `metrics.json`, not raw episodes, so a figure can never disagree with a recorded metric). CI now renders the report from the committed metrics with no credentials. `uv run pytest -q` → **166 passed** (16 new). The README itself is still unwritten — it needs the campaign's real numbers, which is Phase 6b.
+
+Every table and figure is generated, because hand-copying numbers into a README is how a report drifts from its data. Three properties are tested as *absences*, since that is where reporting code lies:
+
+- **No figure is written without data.** `render_all` on an empty metrics dict writes nothing and returns all `None`, rather than empty axes waiting to be filled.
+- **A null is never drawn or printed as a zero.** `R_Rob = null` renders as the words "not measured" on the figure and `null` in the table. A zero-length bar would read as "the agent scored 0 on robustness" — a fabricated result about the agent.
+- **The sample size is on every figure.** A 16-episode chart and a 576-episode chart are otherwise indistinguishable once pasted into a README.
+
+### Two ways the report was quietly under-reporting
+
+**The pass^k table and figure only showed k=1.** Overall `pass^k` uses `K = min` over tasks, and two tasks still have a single run, so the overall curve is one point — but the *per-bucket* curves run to k=4. Driving rows and x-ticks off the overall curve dropped exactly the per-bucket evidence where the collapse appears. Fixed to use the union of k values; the table now shows the real preliminary signal, `B=10` falling **0.75 → 0.50 → 0.25 → 0.00** across k=1..4 while B=20 and B=40 (fewer episodes) stay flat at 1.0.
+
+**The headline printed `pass^1 = 0.917 → pass^1 = 0.917 (-0.0 pts)`** when `k_max == 1`. A degenerate arrow reads as a *measured null effect*; it is an absent measurement. Now states that no curve exists yet and why.
+
+### Deliberate deviation: bars, not a radar
+
+CLAUDE.md asks for a radar of the dimensions. A radar cannot carry this data honestly: with three axes it degenerates (magnitude becomes an area whose shape depends on an arbitrary axis order), and a **null slot has no position on a radial axis at all** — it pulls the polygon toward the centre and reads as a score of zero. Since `R_Rob` is null until the perturbation arms run, the radar would display a low robustness score the harness never measured. Horizontal bars can say "not measured" in words, so the 12-slot profile is bars grouped by dimension.
+
+Colour is chosen for the data's structure, not decoration: horizon buckets are **ordinal**, so they take a single-hue light→dark ramp (validated monotone in lightness) and the reader sees the ordering in the colour; distinct entities (observed vs fit, control vs intervention) take validated categorical slots. Every series is also directly labelled or legended, so identity never rests on colour alone.
+
+Also fixed while here: matplotlib stores a left-aligned title as a *separate artist* from the centre title, so `ax.set_title(ax.get_title(), loc="left")` silently blanks it — the two-line-subtitle layout now passes an explicit `title_pad` instead.

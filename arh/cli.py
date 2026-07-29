@@ -222,6 +222,42 @@ def _cmd_metrics(args) -> int:
     return 0
 
 
+def _cmd_report(args) -> int:
+    """Render figures and markdown tables from metrics.json. Spends nothing.
+
+    Reads metrics.json rather than raw episodes on purpose: the report can only
+    show numbers that `arh metrics` has already committed to a file, so a figure
+    can never disagree with the recorded metric.
+    """
+    from arh.report import plots, tables
+
+    metrics_path, out_dir = Path(args.metrics), Path(args.out_dir)
+    if not metrics_path.exists():
+        print(f"no metrics at {metrics_path} — run `arh metrics` first", file=sys.stderr)
+        return 2
+
+    metrics = json.loads(metrics_path.read_text())
+    if not metrics.get("n_episodes"):
+        print(f"{metrics_path} has no episodes; nothing to report", file=sys.stderr)
+        return 2
+
+    figures = plots.render_all(metrics, out_dir / "plots")
+    for name, path in figures.items():
+        print(f"  {'wrote' if path else 'skipped':<8} {name:<20} "
+              f"{path if path else '(no data for this figure)'}")
+
+    markdown = tables.render_all(metrics)
+    md_path = out_dir / "report.md"
+    md_path.parent.mkdir(parents=True, exist_ok=True)
+    md_path.write_text(markdown)
+    print(f"\nwrote {md_path}")
+
+    if args.print_tables:
+        print()
+        print(markdown)
+    return 0
+
+
 def _fmt(value) -> str:
     return "null" if value is None else f"{value:.3f}"
 
@@ -271,8 +307,12 @@ def main(argv: list[str] | None = None) -> int:
     exp.add_argument("--yes", action="store_true", help="authorise spending API quota")
     exp.set_defaults(fn=_cmd_experiment)
 
-    sub.add_parser("report", help="plots and tables (Phase 6)").set_defaults(
-        fn=_not_yet("Phase 6"))
+    report = sub.add_parser("report", help="render figures and markdown tables (spends nothing)")
+    report.add_argument("--metrics", default="results/metrics.json")
+    report.add_argument("--out-dir", default="results")
+    report.add_argument("--print-tables", action="store_true",
+                        help="also print the markdown to stdout")
+    report.set_defaults(fn=_cmd_report)
 
     args = parser.parse_args(argv)
     return args.fn(args)
