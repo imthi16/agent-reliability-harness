@@ -200,6 +200,16 @@ struct  observation -> 'ok: true\nresult:\n  rows: 1\n  table: "report1"'
 
 The YAML writer is hand-rolled rather than PyYAML on purpose: the perturbation needs a *recognisably different encoding*, not YAML conformance, and a dependency whose default flow style could change between versions would quietly alter the perturbation between campaigns.
 
+## Phase 6b — README, with generated numbers (2026-07-29)
+
+README written: problem statement, method, metric definitions, intervention design with its no-ground-truth control, verified repro commands, honest limitations, research grounding. `uv run pytest -q` → **182 passed**.
+
+**Its numbers are injected, not typed.** `arh report --inject README.md` replaces the region between `<!-- ARH:BEGIN -->` / `<!-- ARH:END -->` with the generated tables, and `scripts/daily_campaign.sh` runs it every sitting. A README with hand-typed numbers drifts from `metrics.json` the first time the campaign advances — and the drift is invisible, because both look like numbers. `inject` raises rather than appending when the markers are absent: silently bolting a generated block onto the end of an unprepared file is how a document ends up with two contradictory headline sections. A test fails if the README loses its markers.
+
+**The injected block omits the wall-clock timestamp.** `metrics.json` gets a fresh `generated_at` on every recompute, so including it would rewrite the README on every scheduled sitting — including the ones that collected nothing — leaving "did the numbers actually change?" unanswerable from git. `git_sha` plus the episode count carry the provenance that matters. Verified: a second `--inject` run reports `unchanged`.
+
+Also removed two hand-typed test counts from the README prose. They would have drifted within a day, which is the exact failure the injection exists to prevent — no point solving it for the tables and reintroducing it in the surrounding text.
+
 ## Phase 6a — Report generator (2026-07-29)
 
 `arh/report/{plots,tables}.py` + `arh report` (spends nothing; reads `metrics.json`, not raw episodes, so a figure can never disagree with a recorded metric). CI now renders the report from the committed metrics with no credentials. `uv run pytest -q` → **166 passed** (16 new). The README itself is still unwritten — it needs the campaign's real numbers, which is Phase 6b.

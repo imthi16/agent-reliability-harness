@@ -22,12 +22,14 @@ Owner: Mohamed Imthiyas — Full Stack AI Engineer (LangGraph/LangSmith/FastAPI/
 | 3 metrics | done | 43 metric tests vs hand-computed fixtures; `arh metrics` emits `results/metrics.json` |
 | 4 baseline campaign | **in progress** | smoke campaign resuming daily against free-tier quota; 14/48 |
 | 5 intervention | mechanism done, **unrun** | `EXPERIMENT.md` pre-registered; `arh experiment` works; awaiting quota for real episodes |
-| 6 report | generator done, README pending | `arh report` emits `results/plots/*.png` + `results/report.md`; README needs real campaign numbers |
-| 7 | not started | — |
+| 6 report | done pending data | README written; repro verified from a clean clone with no API key; headline numbers are injected, so they fill in as episodes land |
+| 7 stretch | `R_struct` done | struct arm wired and tested; excluded from `DEFAULT_ARMS` (opt in via `--arms`). Safety judge / Inspect AI / τ-bench not started |
 
 166 tests green. Built: `config.py`, `tasks/**`, `agent/{tools,graph,models,confidence,replay}.py`, `runner/{record,episode,orchestrate}.py`, `metrics/**`, `intervention/{verifier,checkpointer,rollback}.py`, `report/{plots,tables}.py`, `cli.py`. Everything in the Repo layout below now exists except `README.md`'s content.
 
-**Phase 6 invariant:** `arh report` reads `metrics.json`, never raw episodes, so a figure cannot disagree with a recorded metric. Nulls render as the words "not measured" / `null` — never as a zero bar, which would read as a measured score the harness never took. The 12-slot profile is **bars, not the radar the layout below mentions**: a null has no position on a radial axis and would drag the polygon toward zero.
+**Phase 6 invariants:** `arh report` reads `metrics.json`, never raw episodes, so a figure cannot disagree with a recorded metric. Nulls render as the words "not measured" / `null` — never as a zero bar, which would read as a measured score the harness never took. The 12-slot profile is **bars, not the radar the layout below mentions**: a null has no position on a radial axis and would drag the polygon toward zero.
+
+**The README's numbers are generated, never typed.** They live between `<!-- ARH:BEGIN -->` / `<!-- ARH:END -->` and are refreshed by `uv run arh report --inject README.md` (which `scripts/daily_campaign.sh` runs each sitting). Do not hand-edit inside those markers, and do not remove them — a test fails if they go missing. The injected block deliberately omits the wall-clock timestamp so a sitting that collects nothing does not rewrite a committed document.
 
 **Phase 5 invariant that must not be relaxed:** the step verifier is constructed from `(domain, instruction)` and never from a `Task`. Giving it `task.solution` / `task.checker` / `task.min_steps` turns it into an oracle and makes the measured `pass^k` gain meaningless while looking exactly like a real result. Two tests pin it behaviourally: a canonical trajectory rolls back 0 times, and an agent that stops early still fails.
 

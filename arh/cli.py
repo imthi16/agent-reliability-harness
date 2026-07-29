@@ -326,6 +326,18 @@ def _cmd_report(args) -> int:
     md_path.write_text(markdown)
     print(f"\nwrote {md_path}")
 
+    if args.inject:
+        target = Path(args.inject)
+        if not target.exists():
+            print(f"no such file to inject into: {target}", file=sys.stderr)
+            return 2
+        try:
+            changed = tables.inject_into_file(metrics, target)
+        except tables.MarkersMissing as exc:
+            print(f"{target}: {exc}", file=sys.stderr)
+            return 2
+        print(f"{'updated' if changed else 'unchanged'} {target} (generated block)")
+
     if args.print_tables:
         print()
         print(markdown)
@@ -400,6 +412,9 @@ def main(argv: list[str] | None = None) -> int:
     report.add_argument("--out-dir", default="results")
     report.add_argument("--print-tables", action="store_true",
                         help="also print the markdown to stdout")
+    report.add_argument("--inject", default=None, metavar="FILE",
+                        help="refresh the ARH:BEGIN/ARH:END block in FILE (e.g. README.md) "
+                             "so its numbers cannot drift from metrics.json")
     report.set_defaults(fn=_cmd_report)
 
     args = parser.parse_args(argv)

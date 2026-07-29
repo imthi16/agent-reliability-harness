@@ -200,3 +200,76 @@ def test_report_survives_a_metrics_file_with_every_slot_null(tmp_path):
         "pass_k_curve": None, "horizon_decay": None,
         "metric_profile": None, "intervention_delta": None,
     }
+
+
+# ------------------------------------------------- README injection (no drift)
+
+
+def test_inject_replaces_only_the_marked_block():
+    doc = (f"# Title\n\nprose above\n\n{tables.BEGIN_MARKER}\nstale numbers\n"
+           f"{tables.END_MARKER}\n\nprose below\n")
+    out = tables.inject("## Headline\n\n- fresh\n", doc)
+
+    assert "stale numbers" not in out
+    assert "- fresh" in out
+    assert "prose above" in out and "prose below" in out
+    assert out.count(tables.BEGIN_MARKER) == 1
+    assert out.count(tables.END_MARKER) == 1
+
+
+def test_inject_is_idempotent():
+    """The daily cron injects every sitting; repeated runs must not accumulate."""
+    doc = f"# T\n\n{tables.BEGIN_MARKER}\n{tables.END_MARKER}\n\ntail\n"
+    once = tables.inject("body\n", doc)
+    twice = tables.inject("body\n", once)
+    assert once == twice
+
+
+def test_inject_refuses_a_document_without_markers():
+    """Appending to an unprepared file is how a doc ends up with two
+    contradictory headline sections."""
+    with pytest.raises(tables.MarkersMissing):
+        tables.inject("body", "# Title\n\nno markers here\n")
+    with pytest.raises(tables.MarkersMissing):
+        tables.inject("body", f"{tables.END_MARKER}\n{tables.BEGIN_MARKER}\n")  # inverted
+
+
+def test_inject_into_file_reports_whether_bytes_changed(metrics, tmp_path):
+    path = tmp_path / "DOC.md"
+    path.write_text(f"# D\n\n{tables.BEGIN_MARKER}\n{tables.END_MARKER}\n")
+
+    assert tables.inject_into_file(metrics, path) is True
+    assert tables.inject_into_file(metrics, path) is False, "second write is a no-op"
+    assert "## Reliability metric profile" in path.read_text()
+
+
+def test_readme_keeps_its_generated_block():
+    """The README's numbers must stay generated. Deleting the markers would send
+    it back to hand-typed values that drift from metrics.json on the next sitting.
+    """
+    from pathlib import Path
+
+    readme = Path(__file__).resolve().parent.parent / "README.md"
+    text = readme.read_text()
+    assert tables.BEGIN_MARKER in text and tables.END_MARKER in text
+    assert text.index(tables.BEGIN_MARKER) < text.index(tables.END_MARKER)
+
+
+def test_injected_block_omits_the_wall_clock(metrics, tmp_path):
+    """A scheduled sitting that collects nothing must not rewrite the README.
+
+    metrics.json gets a fresh `generated_at` on every recompute, so leaving the
+    timestamp in the injected block would churn a committed document daily and
+    make "did the numbers change?" unanswerable from git.
+    """
+    path = tmp_path / "DOC.md"
+    path.write_text(f"# D\n\n{tables.BEGIN_MARKER}\n{tables.END_MARKER}\n")
+    assert tables.inject_into_file(metrics, path) is True
+
+    recomputed = dict(metrics, generated_at="2099-01-01T00:00:00+00:00")
+    assert tables.inject_into_file(recomputed, path) is False, \
+        "only a timestamp changed; the document must not be rewritten"
+
+    body = path.read_text()
+    assert "2099-01-01" not in body
+    assert metrics["git_sha"] in body, "provenance still needs the commit"

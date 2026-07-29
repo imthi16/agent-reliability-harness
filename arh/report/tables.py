@@ -222,8 +222,15 @@ def intervention_table(metrics: dict) -> str:
     return table + "\n".join(notes)
 
 
-def render_all(metrics: dict) -> str:
-    """The full markdown report, ready to paste into or include from the README."""
+def render_all(metrics: dict, *, include_timestamp: bool = True) -> str:
+    """The full markdown report, ready to paste into or include from the README.
+
+    `include_timestamp=False` for the injected README block. `metrics.json` gets a
+    fresh `generated_at` on every recompute, so leaving the wall clock in would
+    rewrite the README on every scheduled sitting — including sittings that
+    collected nothing. A committed document should change when the *data* changes;
+    `git_sha` and the episode count carry the provenance that matters.
+    """
     sections = [
         "## Headline",
         "",
@@ -247,13 +254,53 @@ def render_all(metrics: dict) -> str:
         "",
         "---",
         "",
-        f"_Generated from `results/metrics.json` (git `{metrics.get('git_sha', 'unknown')}`, "
-        f"{metrics.get('generated_at', 'unknown time')}). Regenerate with "
-        f"`uv run arh report`; every number is recomputable from `results/raw/` via "
-        f"`uv run arh metrics`._",
+        f"_Generated from `results/metrics.json` (git `{metrics.get('git_sha', 'unknown')}`"
+        + (f", {metrics.get('generated_at', 'unknown time')}" if include_timestamp else "")
+        + f"). Regenerate with `uv run arh report`; every number is recomputable from "
+          f"`results/raw/` via `uv run arh metrics`._",
     ]
     return "\n".join(sections) + "\n"
 
 
 def render_from_file(metrics_path: Path) -> str:
     return render_all(json.loads(metrics_path.read_text()))
+
+
+BEGIN_MARKER = "<!-- ARH:BEGIN generated — edits here are overwritten by `arh report` -->"
+END_MARKER = "<!-- ARH:END -->"
+
+
+class MarkersMissing(RuntimeError):
+    """The target file has no generated block to fill."""
+
+
+def inject(markdown: str, document: str) -> str:
+    """Replace the marked region of `document` with `markdown`.
+
+    The README quotes the headline numbers, and a README with hand-typed numbers
+    drifts from `metrics.json` the first time the campaign advances. Injecting
+    between markers means the prose is authored once and the numbers are always
+    whatever `arh metrics` last computed.
+
+    Raises rather than appending when the markers are absent: silently bolting a
+    generated block onto the end of a file the caller did not prepare is how a
+    document ends up with two contradictory headline sections.
+    """
+    start = document.find(BEGIN_MARKER)
+    end = document.find(END_MARKER)
+    if start == -1 or end == -1 or end < start:
+        raise MarkersMissing(
+            f"expected {BEGIN_MARKER!r} ... {END_MARKER!r} in the target document"
+        )
+    return (document[:start] + BEGIN_MARKER + "\n\n" + markdown.rstrip() + "\n\n"
+            + document[end:])
+
+
+def inject_into_file(metrics: dict, path: Path) -> bool:
+    """Refresh a document's generated block in place. True if the bytes changed."""
+    document = path.read_text()
+    updated = inject(render_all(metrics, include_timestamp=False), document)
+    if updated == document:
+        return False
+    path.write_text(updated)
+    return True

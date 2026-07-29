@@ -40,11 +40,12 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
     *) echo "--- campaign exited $status (not a quota stop) — investigate" ;;
   esac
 
-  # Refresh derived artefacts from whatever is now on disk. Both are pure
+  # Refresh derived artefacts from whatever is now on disk. All of these are pure
   # recomputations over results/raw/ and spend no quota, so they are safe to run
-  # even on a sitting that recorded nothing.
+  # even on a sitting that recorded nothing. --inject keeps the README's numbers
+  # equal to metrics.json rather than to whatever was true when it was written.
   uv run arh metrics
-  uv run arh report
+  uv run arh report --inject README.md
 
   echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) sitting finished (exit $status) ==="
 } >>"$LOG" 2>&1
