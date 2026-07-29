@@ -77,7 +77,7 @@ _the intervention arm has not run — no before/after numbers exist. See EXPERIM
 
 ---
 
-_Generated from `results/metrics.json` (git `e929afe`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `dad26ed`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 
@@ -192,8 +192,19 @@ uv run pytest -q                           # full suite; no API key needed
 uv run arh metrics && uv run arh report    # recompute every number and figure from results/raw/
 ```
 
-Verified from a clean clone with no `.env` and no API key. To collect episodes,
-put `GOOGLE_API_KEY` in `.env`, then:
+Verified from a clean clone with no `.env` and no API key. **The raw episodes are
+committed** (`results/raw/episodes.jsonl`), so that third command reproduces the
+exact numbers above rather than merely exercising the code — the point of the
+"every number is recomputable" rule is that someone else can check it. Note it
+rewrites `results/metrics.json`, `results/plots/` and the generated README block
+in place; to recompute without touching the committed evidence, redirect it:
+
+```bash
+uv run arh metrics --from results/raw/ --out /tmp/metrics.json
+uv run arh report  --metrics /tmp/metrics.json --out-dir /tmp/arh-report
+```
+
+To collect new episodes, put `GOOGLE_API_KEY` in `.env`, then:
 
 ```bash
 uv run arh campaign --dry-run              # per-arm pending counts + call estimate

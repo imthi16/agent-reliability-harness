@@ -5,7 +5,17 @@ __pycache__/
 *.egg-info/
 .env
 
-# results/ is gitignored except metrics.json, plots, and one committed sample episode
+# results/ is gitignored except the evidence pack: metrics.json, experiment.json,
+# plots, and the raw episodes every number is recomputed from.
+#
+# The raw campaign JSONL is committed deliberately, reversing the original
+# "one sample episode only" policy. CLAUDE.md's hard rule is that every reported
+# number must be recomputable; with the episodes withheld, `arh metrics` on a
+# clean clone recomputes the *mechanism* against a single sample and produces
+# different numbers than the README quotes — so nobody could actually check the
+# headline. The whole smoke study is ~1.1 MB (~6.6 KB/episode), which is nothing
+# against being independently verifiable. Revisit only if the `full` config lands
+# (576+ episodes, ~3.7 MB) and the repo starts feeling heavy.
 results/*
 !results/metrics.json
 !results/experiment.json
@@ -13,4 +23,5 @@ results/*
 !results/plots/**
 !results/raw/
 results/raw/*
-!results/raw/sample_episode.jsonl
+!results/raw/*.jsonl
+results/logs/
