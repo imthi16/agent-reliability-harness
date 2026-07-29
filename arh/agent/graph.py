@@ -51,6 +51,36 @@ class AgentState(TypedDict):
     n_calls: int
 
 
+class Deadline:
+    """A run-level wall clock for one episode.
+
+    Checked between steps rather than enforced by interrupting a call: cancelling
+    a provider request mid-flight would leave the episode's token accounting
+    incomplete, and the tokens were billed either way. Combined with the client's
+    own per-request timeout, the worst case is bounded at
+    `budget_s + REQUEST_TIMEOUT_S`.
+
+    `monotonic` rather than `perf_counter` because this is a duration against a
+    wall-clock budget that may span a suspend, and monotonic is the clock that
+    keeps counting across one.
+    """
+
+    def __init__(self, budget_s: float | None) -> None:
+        self.budget_s = budget_s
+        self.started = time.monotonic()
+        self.expired = False
+
+    @property
+    def elapsed_s(self) -> float:
+        return time.monotonic() - self.started
+
+    def check(self) -> bool:
+        """True once the budget is spent. Latches, so the reason survives."""
+        if self.budget_s is not None and self.elapsed_s > self.budget_s:
+            self.expired = True
+        return self.expired
+
+
 def langchain_tools(domain: str) -> list[dict]:
     """TOOL_SPECS rendered as LangChain tool dicts for `bind_tools`."""
     return [
@@ -122,6 +152,7 @@ def build_agent(
     obs_format: str = "json",
     fault_env: bool = False,
     intervention: Any | None = None,
+    deadline: Deadline | None = None,
 ) -> Any:
     """Compile the ReAct graph for one episode.
 
@@ -171,6 +202,8 @@ def build_agent(
         ai = state["messages"][-1]
         if not getattr(ai, "tool_calls", None):
             return END                      # final answer
+        if deadline is not None and deadline.check():
+            return END                      # timeout; caller labels the failure
         if state["n_calls"] > max_steps:
             return END                      # step_limit; caller labels the failure
         return "tools"
@@ -183,6 +216,8 @@ def build_agent(
         # action budget. The intervention has to pay for itself.
         if intervention.exhausted:
             return END                      # verifier_exhausted; caller labels it
+        if deadline is not None and deadline.check():
+            return END                      # rollback retries are on the clock too
         return "agent"
 
     graph = StateGraph(AgentState)

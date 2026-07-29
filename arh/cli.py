@@ -147,6 +147,13 @@ def _cmd_campaign(args) -> int:
     if totals["discarded"]:
         print(f"\nWARNING: {totals['discarded']} episode(s) discarded as harness "
               f"failures, not scored. Investigate.", file=sys.stderr)
+    if totals["timeouts"]:
+        print(f"\nWARNING: {totals['timeouts']} episode(s) hit the wall-clock budget "
+              f"and were scored as failures. The budget carries ~3x margin over "
+              f"measured latency, so these warrant a look — a slow provider and a "
+              f"floundering agent look identical here:", file=sys.stderr)
+        for line in totals["timeout_episodes"][:10]:
+            print(f"  {line}", file=sys.stderr)
     if totals["stopped_on_quota"]:
         print("\nSTOPPED: daily provider quota exhausted. No partial episode was recorded.")
         print("Re-run this same command tomorrow; it re-spends nothing.")

@@ -124,6 +124,11 @@ class CampaignResult:
     # those from the dataset and improve every metric.
     discarded: int = 0
     discard_reasons: list[str] = field(default_factory=list)
+    # Timeouts ARE recorded as agent failures (per CLAUDE.md), but their cause is
+    # ambiguous between a slow provider and a floundering agent, so they are
+    # counted separately and reported instead of vanishing into pass^k.
+    timeouts: int = 0
+    timeout_episodes: list[str] = field(default_factory=list)
 
     @property
     def done(self) -> bool:
@@ -188,6 +193,14 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
             result.discarded += 1
             result.discard_reasons.append(f"{item.episode_id}: {record.error_detail}")
             continue
+
+        if record.failure_mode == "timeout":
+            # Scored as a failure per CLAUDE.md, but the cause is ambiguous — a
+            # slow provider looks the same as a pathological agent. At a ~3x
+            # budget margin it should never fire, so each one is worth a look
+            # rather than a silent -1 on pass^k.
+            result.timeouts += 1
+            result.timeout_episodes.append(f"{record.episode_id}: {record.error_detail}")
 
         writer.append(record)
         result.completed += 1
@@ -256,7 +269,8 @@ def run_all_arms(
     wanted = DEFAULT_ARMS if arms is None else arms
     selected = [(n, kw) for n, kw in ARMS if n in wanted]
     totals = {"completed": 0, "succeeded": 0, "calls_made": 0, "discarded": 0,
-              "remaining": 0, "stopped_on_quota": False, "arms": {}}
+              "timeouts": 0, "timeout_episodes": [], "remaining": 0,
+              "stopped_on_quota": False, "arms": {}}
 
     for name, kw in selected:
         pending = projection(config, out_path, **kw)["episodes_pending"]
@@ -270,6 +284,8 @@ def run_all_arms(
         totals["succeeded"] += result.succeeded
         totals["calls_made"] += result.calls_made
         totals["discarded"] += result.discarded
+        totals["timeouts"] += result.timeouts
+        totals["timeout_episodes"] += result.timeout_episodes
         totals["arms"][name] = {"skipped": False, "completed": result.completed,
                                 "remaining": result.remaining,
                                 "stopped_on_quota": result.stopped_on_quota}

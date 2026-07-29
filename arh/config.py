@@ -80,6 +80,29 @@ MAX_PROVIDER_RETRIES = 6        # transient 429/5xx only; not agent-visible
 #     left of the 500 when that arm completes.
 FREE_TIER_REQUESTS_PER_DAY = 500
 
+# Timeouts. Without these an episode can hang forever on one unanswered HTTP call,
+# which since the campaign runs unattended from cron means a whole sitting stalls
+# silently: no progress, no error, no log line.
+#
+# Both budgets are set from measured latency, not taste. Across the first 16 real
+# episodes, wall time per model call was 3.4-6.9s (the rate limiter alone forces
+# 3.3s of it), and the slowest whole episode was 187s.
+#
+#   REQUEST_TIMEOUT_S       one model call. ~13x the worst observed call.
+#   EPISODE_TIMEOUT_PER_CALL_S  the per-call allowance in the episode deadline;
+#                           ~3x the worst realistic case (a b40 episode spending
+#                           its full 100-step budget at 7s/call is ~700s, against
+#                           a ~2060s deadline).
+#
+# Generous on purpose. A timeout is recorded as a *failed episode* (CLAUDE.md), so
+# a tight budget would manufacture agent failures out of network latency — the
+# same class of contamination as recording a quota error as an agent outcome. At
+# these margins a timeout means something genuinely pathological, and the campaign
+# prints a warning whenever one occurs.
+REQUEST_TIMEOUT_S = 90
+EPISODE_TIMEOUT_PER_CALL_S = 20
+EPISODE_TIMEOUT_FLOOR_S = 120
+
 # Measured over the first 9 real episodes (gemini-3.1-flash-lite, buckets 5-20):
 # the agent takes ~2x the canonical action count, recovering from 5-9 failed tool
 # calls per episode. Campaign planning must use this, not the canonical path, or a

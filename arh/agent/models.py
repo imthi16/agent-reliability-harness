@@ -13,6 +13,7 @@ from langchain_core.rate_limiters import InMemoryRateLimiter
 
 from arh.config import (
     MAX_PROVIDER_RETRIES,
+    REQUEST_TIMEOUT_S,
     REQUESTS_PER_SECOND,
     THINKING_LEVEL,
     get_settings,
@@ -50,6 +51,11 @@ def make_model(temperature: float, *, role: str = "agent") -> Any:
             thinking_level=THINKING_LEVEL,
             rate_limiter=_RATE_LIMITER,
             max_retries=MAX_PROVIDER_RETRIES,
+            # Without this a single unanswered call blocks the episode forever, and
+            # since the campaign runs unattended from cron, a whole sitting stalls
+            # with no progress and no log line. The episode-level `Deadline` cannot
+            # help: it is only checked between steps.
+            timeout=REQUEST_TIMEOUT_S,
         )
 
     if settings.arh_provider == "anthropic":
@@ -61,6 +67,7 @@ def make_model(temperature: float, *, role: str = "agent") -> Any:
             max_tokens=4096,
             rate_limiter=_RATE_LIMITER,
             max_retries=MAX_PROVIDER_RETRIES,
+            timeout=REQUEST_TIMEOUT_S,
         )
 
     raise ValueError(f"unknown provider {settings.arh_provider!r}")

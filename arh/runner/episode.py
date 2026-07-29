@@ -12,13 +12,27 @@ import uuid
 from typing import Any
 
 from arh.agent import confidence as confidence_mod
-from arh.agent.graph import StepRecorder, build_agent, initial_messages, langchain_tools
+from arh.agent.graph import (
+    Deadline,
+    StepRecorder,
+    build_agent,
+    initial_messages,
+    langchain_tools,
+)
 from arh.agent.tools import make_env
-from arh.config import MAX_STEP_FACTOR, PARALLEL_TOOL_CALLS, THINKING_LEVEL, get_settings
+from arh.config import (
+    EPISODE_TIMEOUT_FLOOR_S,
+    EPISODE_TIMEOUT_PER_CALL_S,
+    MAX_STEP_FACTOR,
+    PARALLEL_TOOL_CALLS,
+    THINKING_LEVEL,
+    get_settings,
+)
 from arh.intervention.checkpointer import EpisodeCheckpointer
 from arh.intervention.rollback import RollbackPolicy
 from arh.intervention.verifier import StepVerifier
-from arh.runner.record import EpisodeRecord, StepRecord
+from arh.runner.record import EpisodeRecord, StepRecord, git_sha
+from arh.runner.tracing import trace_episode
 from arh.tasks.perturb.faults import FaultyEnv
 from arh.tasks.perturb.structural import obs_format_for
 from arh.tasks.schema import Task
@@ -46,6 +60,16 @@ def episode_id(task: Task, k_index: int, temperature: float,
     """Deterministic id, so a resumed campaign can skip completed work."""
     return (f"{task.task_id}|k{k_index}|t{temperature}|{perturbation}"
             f"|{'iv' if intervention else 'base'}")
+
+
+def episode_budget_s(max_steps: int) -> float:
+    """Wall-clock budget for one episode, scaled to its step allowance.
+
+    A b40 task is legitimately ~5x slower than a b05 one, so a flat budget would
+    either be useless for the short buckets or fire spuriously on the long ones —
+    and a spurious timeout is recorded as an agent failure.
+    """
+    return max(EPISODE_TIMEOUT_FLOOR_S, EPISODE_TIMEOUT_PER_CALL_S * (max_steps + 3))
 
 
 def episode_seed(task: Task, k_index: int) -> int:
@@ -114,6 +138,7 @@ def run_episode(
         checkpointer = EpisodeCheckpointer(eid, checkpoint_db)
         policy = RollbackPolicy(env, verifier, checkpointer)
 
+    deadline = Deadline(episode_budget_s(max_steps))
     graph = build_agent(
         bound, env,
         domain=task.domain,
@@ -122,6 +147,7 @@ def run_episode(
         obs_format=obs_format,
         fault_env=(perturbation == "fault"),
         intervention=policy,
+        deadline=deadline,
     )
 
     # LangGraph's recursion limit counts *node visits*, not agent steps, so it has
@@ -138,21 +164,44 @@ def run_episode(
     failure_mode = None
     error_detail: str | None = None
     final_state: dict | None = None
-    try:
-        final_state = graph.invoke(
-            {"messages": initial_messages(task, instruction, obs_format), "n_calls": 0},
-            {"recursion_limit": recursion_limit},
-        )
-    except Exception as exc:                      # provider outage, transport error
-        failure_mode = "provider_error"
-        error_detail = f"{type(exc).__name__}: {exc}"
-        recorder.close_step(ok=False, error=error_detail)
+    sha = git_sha()
+    trace_kwargs = dict(
+        config=settings.arh_config, temperature=temperature, perturbation=perturbation,
+        intervention=intervention, git_sha=sha, task_id=task.task_id, bucket=task.bucket,
+        seed=seed, k_index=k_index,
+        metadata={"agent_model": agent_model, "thinking_level": THINKING_LEVEL},
+    )
+    with trace_episode(**trace_kwargs) as trace:
+        try:
+            final_state = graph.invoke(
+                {"messages": initial_messages(task, instruction, obs_format), "n_calls": 0},
+                {"recursion_limit": recursion_limit, "tags": trace.tags,
+                 "run_name": f"{task.task_id}|k{k_index}"},
+            )
+        except Exception as exc:                  # provider outage, transport error
+            failure_mode = "provider_error"
+            error_detail = f"{type(exc).__name__}: {exc}"
+            recorder.close_step(ok=False, error=error_detail)
 
     recorder.flush()                              # keep the tokens of an unexecuted last call
     wall_time_s = time.perf_counter() - started
     snapshot = env.snapshot()
-    success = task.checker.check(snapshot) and failure_mode is None
-    checker_failures = [] if success else task.checker.failures(snapshot)
+    checker_passed = task.checker.check(snapshot)
+
+    if failure_mode is None and deadline.expired:
+        # Established before `success`, not after: CLAUDE.md scores a timeout as a
+        # failed episode, and `success` is gated on `failure_mode is None`, so
+        # labelling it later would leave a timed-out episode recorded as a pass.
+        failure_mode = "timeout"
+        error_detail = (f"episode wall clock exceeded {deadline.budget_s:.0f}s "
+                        f"after {recorder.n_model_calls} model calls")
+        if checker_passed:
+            # Effectively impossible at a ~3x margin, but if the final state really
+            # was correct, say so rather than silently recording a loss.
+            error_detail += " (final state satisfied the checker despite the timeout)"
+
+    success = checker_passed and failure_mode is None
+    checker_failures = [] if checker_passed else task.checker.failures(snapshot)
 
     if failure_mode is None and not success:
         if policy is not None and policy.exhausted:
@@ -216,4 +265,10 @@ def run_episode(
         n_verifier_checks=stats.n_verifier_checks if stats else 0,
         n_verifier_model_calls=stats.n_verifier_model_calls if stats else 0,
         n_verified_steps=stats.n_verified_steps if stats else 0,
+        # Only populated when traces were actually sent. Stamping the (deterministic)
+        # project name while tracing is off would point a reader at a project that
+        # does not exist — worse than `null`.
+        langsmith_project=trace.project,
+        langsmith_run_id=trace.run_id,
+        git_sha=sha,
     )

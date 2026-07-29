@@ -338,3 +338,41 @@ def test_struct_arm_is_defined_but_not_run_by_default(tmp_path, patched):
     run_all_arms("smoke", out, arms=("struct",))
     assert {pert for pert, _ in stub2.seen} == {"struct"}
     assert len(read_records(out)) == 5 * 48
+
+
+def test_timeouts_are_scored_but_counted_separately(tmp_path, patched):
+    """A timeout is recorded as an agent failure (CLAUDE.md) yet its cause is
+    ambiguous — a slow provider looks exactly like a floundering agent. It must
+    land in the dataset AND be surfaced, not vanish into pass^k as a silent -1.
+    """
+    from arh.runner.episode import episode_id
+    from arh.runner.record import EpisodeRecord
+
+    class _TimingOut:
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, task, model, **kw):
+            self.calls += 1
+            timed_out = self.calls <= 2
+            return EpisodeRecord(
+                episode_id=episode_id(task, kw["k_index"], kw["temperature"],
+                                      kw["perturbation"], kw["intervention"]),
+                task_id=task.task_id, domain=task.domain, bucket=task.bucket,
+                variant=task.variant, seed=task.seed, k_index=kw["k_index"],
+                temperature=kw["temperature"], perturbation=kw["perturbation"],
+                success=not timed_out, api_calls=3,
+                failure_mode="timeout" if timed_out else None,
+                error_detail="episode wall clock exceeded 320s" if timed_out else None,
+            )
+
+    out = tmp_path / "e.jsonl"
+    patched(_TimingOut())
+    result = run_campaign("smoke", out, max_episodes=4)
+
+    assert result.timeouts == 2
+    assert result.discarded == 0, "a timeout is scored, unlike a harness failure"
+    assert result.completed == 4, "timed-out episodes still enter the dataset"
+    assert len(read_records(out)) == 4
+    assert sum(1 for r in read_records(out) if r.failure_mode == "timeout") == 2
+    assert all("wall clock" in line for line in result.timeout_episodes)

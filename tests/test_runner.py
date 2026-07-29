@@ -214,3 +214,90 @@ def test_yaml_rendering_is_parseable_and_differs_from_json():
     rendered = render_observation(result, "yaml")
     assert "ok: true" in rendered and "table: " in rendered
     assert rendered != render_observation(result, "json")
+
+
+# ---------------------------------------------------------------- timeouts
+
+
+def test_deadline_latches_once_expired():
+    from arh.agent.graph import Deadline
+
+    never = Deadline(None)
+    assert never.check() is False and never.expired is False
+
+    immediate = Deadline(-1)          # already spent
+    assert immediate.check() is True
+    assert immediate.expired is True
+    assert immediate.check() is True, "the reason must survive later checks"
+
+
+def test_episode_budget_scales_with_the_step_allowance():
+    """A flat budget is either useless at b05 or fires spuriously at b40 — and a
+    spurious timeout is recorded as an agent failure."""
+    from arh.config import EPISODE_TIMEOUT_FLOOR_S
+    from arh.runner.episode import episode_budget_s
+
+    short, long = episode_budget_s(int(2.5 * 5)), episode_budget_s(int(2.5 * 40))
+    assert short >= EPISODE_TIMEOUT_FLOOR_S
+    assert long > short * 3, "a b40 episode needs far more clock than a b05 one"
+
+
+def test_slow_agent_is_labelled_timeout_not_checker_failed(suite, monkeypatch):
+    """The failure mode existed in the schema but was never assigned anywhere.
+
+    An episode that ran out of wall clock did not fail its checker — it never got
+    to finish — and mislabelling it would file a harness/latency problem under
+    agent unreliability.
+    """
+    import arh.runner.episode as episode_mod
+
+    monkeypatch.setattr(episode_mod, "episode_budget_s", lambda max_steps: 0.0)
+
+    task = suite["pipeline-b05-t1"]
+    rec = run_episode(task, ReplayModel(task.solution))
+
+    assert rec.failure_mode == "timeout"
+    assert rec.success is False, "CLAUDE.md scores a timeout as a failed episode"
+    assert "wall clock exceeded" in (rec.error_detail or "")
+
+
+def test_timeout_notes_when_the_state_was_actually_correct(suite, monkeypatch):
+    """If the clock expires on an episode whose final state passes, say so.
+
+    Recording it as a plain loss would file a harness artefact under agent
+    unreliability with nothing in the record to show it.
+    """
+    import arh.runner.episode as episode_mod
+
+    class _ExpiredButNeverInterrupts:
+        """Lets the run finish, then reports the budget as spent."""
+
+        budget_s = 42.0
+        expired = True          # class attribute: __init__ must not shadow it
+
+        def __init__(self, budget_s):
+            pass
+
+        def check(self):
+            return False        # never cuts the loop short
+
+    task = suite["files-b05-t1"]
+    assert run_episode(task, ReplayModel(task.solution)).success is True   # control
+
+    monkeypatch.setattr(episode_mod, "Deadline", _ExpiredButNeverInterrupts)
+    rec = run_episode(task, ReplayModel(task.solution))
+
+    assert rec.failure_mode == "timeout"
+    assert rec.success is False
+    assert "satisfied the checker despite the timeout" in (rec.error_detail or "")
+
+
+def test_timeout_stops_the_loop_rather_than_running_to_the_step_limit(suite, monkeypatch):
+    import arh.runner.episode as episode_mod
+
+    monkeypatch.setattr(episode_mod, "episode_budget_s", lambda max_steps: 0.0)
+    task = suite["pipeline-b10-t1"]
+    rec = run_episode(task, ReplayModel(task.solution))
+
+    assert rec.failure_mode == "timeout"
+    assert rec.n_actions < task.bucket, "the deadline should cut the run short"

@@ -132,6 +132,32 @@ The intervention gates *executed steps*, so it cannot detect **premature complet
 
 Next: resume the control arm daily to 48 episodes, then run `arh experiment --config smoke --yes` on the same tasks/seeds/K and read `results/experiment.json` once. No tuning before the first read-out (EXPERIMENT.md §1).
 
+## Timeouts + LangSmith wiring (2026-07-29)
+
+Two spec-mandated pieces that were still missing. `uv run pytest -q` → **206 passed**.
+
+### `failure_mode="timeout"` was declared but never assigned
+
+The literal existed in `record.py` from Phase 2 and nothing anywhere set it. There was no episode wall clock and no per-request timeout, so **one unanswered HTTP call blocked an episode forever** — and since the campaign now runs unattended from cron, that meant a whole sitting stalling silently: no progress, no error, no log line. This only became a real operational risk once the daily job was installed, which is why it surfaced now.
+
+Three layers, all budgeted from measured latency rather than taste (first 16 episodes: 3.4–6.9s per model call, of which the rate limiter forces 3.3s; slowest whole episode 187s):
+
+- `REQUEST_TIMEOUT_S = 90` on the client — ~13× the worst observed call. The episode deadline cannot cover this case because it is only checked between steps.
+- `EPISODE_TIMEOUT_PER_CALL_S = 20`, so the deadline scales with the step allowance (`episode_budget_s`). A b40 episode spending its full 100-step budget at 7s/call is ~700s against a ~2060s deadline. A flat budget would be useless at b05 or fire spuriously at b40.
+- `timeout 3h` around the cron sitting — the outermost backstop for a hang below both other layers (wedged socket, stuck lock), so tomorrow's cron can't fire on top of a stuck job.
+
+Deliberately generous, for the same reason quota errors are discarded rather than scored: a timeout is recorded as a **failed episode** per CLAUDE.md, so a tight budget would manufacture agent failures out of network latency. At these margins a timeout means something pathological, so `CampaignResult` counts them separately and the CLI prints a warning naming each one — a slow provider and a floundering agent look identical in the data, and that ambiguity should be visible rather than absorbed into pass^k.
+
+Ordering bug caught while writing it: `success` is computed as `checker_passed and failure_mode is None`, so labelling the timeout *after* that line left timed-out episodes recorded as passes. The deadline is now established before `success`. And if the clock expires on an episode whose final state actually satisfies the checker, `error_detail` says so — effectively impossible at a 3× margin, but silently recording it as a loss would file a harness artefact under agent unreliability.
+
+### LangSmith: project naming, tags, run ids
+
+`runner/tracing.py`. Projects are `arh-{config}-{condition}-{git_short_sha}` per CLAUDE.md, one per arm and per commit — traces from different commits must not pool into one project where they would be silently compared. Runs carry the tag set CLAUDE.md names (task, bucket, seed, k, perturbation, intervention). `metrics.json` already collected `langsmith_projects`; it now has something to collect.
+
+`enabled()` requires **both** `LANGSMITH_TRACING` and `LANGSMITH_API_KEY`: a flag with no key silently drops every trace, a key with the flag off never starts one, and recording a project name in either case points a reader at nothing. Everything degrades to a no-op without credentials — no LangSmith import even happens — because that is the machine this runs on.
+
+**Honest limit, found by testing the enabled path with a deliberately fake key:** the episode succeeded and recorded *both* a project and a run id. The LangSmith client batches uploads on a background thread and swallows auth/transport errors by design, so nothing local can distinguish a good key from a revoked one. `langsmith_project` therefore means "this episode was configured to trace into that project", **not** "those traces exist". Corrected the module docstring, which had claimed the stronger property. Delivery is unverified until a real key exists — confirm the projects are populated before the write-up cites them as evidence.
+
 ## Quota blocker resolved: the study is completable on the free tier (2026-07-29)
 
 The open decision recorded in Phase 2 ("enable billing, spread across days, or reduce K") is now answerable with a number instead of a guess. Read verbatim off a live 429 for `gemini-3.1-flash-lite`:

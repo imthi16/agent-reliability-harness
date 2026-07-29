@@ -31,12 +31,18 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 {
   echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) starting sitting ==="
 
-  uv run arh campaign --config smoke --yes
+  # A full day's pool is ~500 calls at ~6.5s each, so a sitting runs under an hour.
+  # The 3h cap is the outermost backstop: episodes have their own wall-clock
+  # deadline and each model call its own timeout, but a hang below both (a wedged
+  # socket, a stuck lock) would otherwise leave this job running until tomorrow's
+  # cron fires on top of it.
+  timeout --signal=INT --kill-after=60s 3h uv run arh campaign --config smoke --yes
   status=$?
 
   case "$status" in
     0) echo "--- all selected arms complete" ;;
     3) echo "--- stopped on daily quota; resuming next run" ;;
+    124|130) echo "--- HUNG: killed by the 3h cap — investigate, this should not happen" ;;
     *) echo "--- campaign exited $status (not a quota stop) — investigate" ;;
   esac
 
