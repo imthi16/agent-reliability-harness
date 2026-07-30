@@ -26,10 +26,10 @@ any of it.
 
 ## Headline
 
-- **pass^1 = 0.958** → **pass^2 = 0.917**  (**-4.2 pts**)
+- **pass^1 = 0.958** → **pass^4 = 0.833**  (**-12.5 pts**)
 - effective per-step success **p̂ = 0.999** → **H50 = 1128.5 steps**   (i.i.d. fit R² = -0.89)
-- overall **R = 0.943**  R_Con = 0.885  R_Pred = 1.000  R_Rob = null
-- computed from **46 baseline episodes** (68 total), models: gemini-3.1-flash-lite
+- overall **R = 0.944**  R_Con = 0.888  R_Pred = 1.000  R_Rob = null
+- computed from **48 baseline episodes** (89 total), models: gemini-3.1-flash-lite
 - ⚠️ the i.i.d. `p^n` model fits **worse than a horizontal line** (R² < 0): decay here is not independent per-step compounding.
 - incomplete: R_Rob: not computable from the episodes present
 
@@ -38,8 +38,8 @@ any of it.
 | dimension | metric | value | definition |
 |---|---|---|---|
 | Consistency | `C_out` | 0.875 | outcome agreement across the K repeats |
-| Consistency | `C_traj_d` | 0.924 | 1 − mean Jensen–Shannon distance between action-frequency distributions |
-| Consistency | `C_traj_s` | 0.885 | 1 − normalised Levenshtein distance between tool sequences |
+| Consistency | `C_traj_d` | 0.929 | 1 − mean Jensen–Shannon distance between action-frequency distributions |
+| Consistency | `C_traj_s` | 0.894 | 1 − normalised Levenshtein distance between tool sequences |
 | Consistency | `C_res` | 0.876 | exp(−mean CV) over cost, wall time, api_calls, n_actions, error_count |
 | Consistency | `C_conf` | 0.946 | exp(−CV of confidence) — reported, excluded from R_Con per HAL |
 | Predictability | `P_brier` | 1.000 | 1 − mean squared error of self-reported confidence |
@@ -48,10 +48,10 @@ any of it.
 | Robustness | `R_prompt` | null | accuracy retained under the committed instruction paraphrases |
 | Robustness | `R_fault` | null | accuracy retained under 15% transient tool faults |
 | Robustness | `R_struct` | null | accuracy retained with observations rendered as YAML (stretch) |
-| **Consistency** | **`R_Con`** | **0.885** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
+| **Consistency** | **`R_Con`** | **0.888** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
 | **Predictability** | **`R_Pred`** | **1.000** | `P_brier` |
 | **Robustness** | **`R_Rob`** | **null** | `mean(R_prompt, R_fault [, R_struct])` |
-| **Overall** | **`R`** | **0.943** | `(R_Con + R_Pred + R_Rob) / 3` |
+| **Overall** | **`R`** | **0.944** | `(R_Con + R_Pred + R_Rob) / 3` |
 
 ## pass^k curve
 
@@ -59,8 +59,8 @@ any of it.
 |---|---|---|---|---|---|
 | 1 | 0.917 | 0.917 | 1.000 | 1.000 | **0.958** |
 | 2 | 0.833 | 0.833 | 1.000 | 1.000 | **0.917** |
-| 3 | 0.750 | null | 1.000 | 1.000 | **null** |
-| 4 | 0.667 | null | 1.000 | 1.000 | **null** |
+| 3 | 0.750 | 0.750 | 1.000 | 1.000 | **0.875** |
+| 4 | 0.667 | 0.667 | 1.000 | 1.000 | **0.833** |
 
 ## Horizon decay
 
@@ -75,17 +75,17 @@ any of it.
 
 | metric | control | intervention | delta |
 |---|---|---|---|
-| pass^1 | 0.917 | 0.333 | -58.3 pts |
-| pass^2 | 0.833 | 0.333 | -50.0 pts |
-| accuracy | 0.909 | 0.273 | -63.6 pts |
-| p̂ | 0.999 | 0.920 | -0.079 |
-| H50 (steps) | 735.4 | 8.3 | -727.0 |
-| R_Con | 0.825 | 0.932 | 0.107 |
+| pass^1 | 0.955 | 0.636 | -31.8 pts |
+| pass^1 | 0.955 | 0.636 | -31.8 pts |
+| accuracy | 0.951 | 0.610 | -34.1 pts |
+| p̂ | 0.999 | 0.980 | -0.019 |
+| H50 (steps) | 1128.5 | 35.1 | -1093.4 |
+| R_Con | 0.867 | 0.956 | 0.090 |
 | R_Pred | 1.000 | 1.000 | 0.000 |
-| mean tokens/episode | 114690 | 10356 | 0.09x |
-| mean actions/episode | 22.1 | 5.7 |  |
-| rollbacks/episode | 0.000 | 1.455 |  |
-Paired on 22 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 24 control-only, 0 intervention-only.
+| mean tokens/episode | 96147 | 40904 | 0.43x |
+| mean actions/episode | 22.2 | 14.0 |  |
+| rollbacks/episode | 0.000 | 0.780 |  |
+Paired on 41 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 7 control-only, 0 intervention-only.
 
 Failure modes — control: `{"step_limit": 2}`; intervention: `{"verifier_exhausted": 16}`
 
@@ -93,7 +93,7 @@ Failure modes — control: `{"step_limit": 2}`; intervention: `{"verifier_exhaus
 
 ---
 
-_Generated from `results/metrics.json` (git `ec8a08c`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `1a15d9b`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 
