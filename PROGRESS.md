@@ -295,6 +295,23 @@ So: **no billing required, no scope cut required, ~12 unattended sittings.** Bui
 
 Found while testing: the multi-arm tests needed a stub that builds ids via the real `episode_id`. The existing `_StubEpisode` hardcodes the `|base` suffix, which gives the intervention arm the *same* ids as the control arm — the resume logic would then treat the treated arm as already complete and run nothing at all, silently.
 
+## A third key pool, and the watchdog that would have wasted it (2026-07-30)
+
+A third `GOOGLE_API_KEY` was supplied. It is distinct from both keys already configured (compared by digest, not by eye — `keys.discover()` collapses duplicates, and a duplicate would make `advance()` report a rotation onto the pool that just 429'd), so it went in as `GOOGLE_API_KEY_3` and the rotator reports 3 pools. `.env` stays gitignored at `0600`; the previous file is backed up alongside it.
+
+**The rotation feature quietly broke the cron wrapper's watchdog, and the failure mode was silent.** `scripts/daily_campaign.sh` capped a sitting at a fixed `3h` — sized when a sitting spent exactly one 500-call pool at a measured ~54m. Rotation means a sitting now spends a pool *per key*, so at three keys a perfectly healthy run reaches ~2.7h and a fourth key would exceed the cap outright. `timeout` would then SIGINT a working campaign partway through and the log would say `HUNG: killed by the 3h cap — investigate, this should not happen`, which is the opposite of what happened: nothing was wrong, and the advice sends the next reader hunting a wedged socket. Worse than the wrong label, the day's remaining quota goes unspent, so the study slows down at exactly the moment another key was added to speed it up.
+
+The cap now scales: `90m` per configured pool, floor `3h` so the single-key case is byte-identical to before. The count comes from `arh campaign --dry-run`, which spends nothing and reads `keys.discover()` — the same source the campaign rotates through, so the watchdog cannot drift from the thing it is guarding. 90m against a measured ~54m leaves ~65% headroom. The sitting logs the number it chose (`3 key pool(s) configured; watchdog cap 270m`), because a backstop that never announces itself is one nobody checks until it fires.
+
+**Whether the third key is a distinct project is NOT yet established.** All three probed 200, and by this file's own rule (2026-07-30, above) that is worth nothing: a successful call answers for either key, and only a 200 against a *provably exhausted* pool is diagnostic. Two facts sit unexplained and are recorded rather than smoothed over:
+
+- The 10:32Z sitting reported **2 pools drained** and stopped at exit 3 on a `limit: 500` per-day 429.
+- At 12:0xZ — ~1.5h later, and five hours after the 07:00 UTC reset — keys 1 and 2 both returned **200** for the same model.
+
+A per-day pool drained at 10:32Z should still be drained at 12:0xZ. So either the stop was not what it was classified as, or the free-tier counter is not the hard daily bucket the harness models it as. Nothing here is safe to conclude from three probes.
+
+What settles it is the sitting in flight (started 12:10:37Z, 3 pools, collecting: 68 → 75 episodes, baseline reached 48/48 and the intervention arm is advancing). Its end-of-run line reports rotations and pools drained. Two rotations *with episodes recorded after each* is the evidence; anything less is not. Append the verdict here when it lands — and if the pool model turns out to be wrong, the `per_day`-only rotation rule and the daily-sitting schedule both rest on it.
+
 ## Two accelerators, both authorised (2026-07-30)
 
 **Key rotation.** `arh/agent/keys.py` reads `GOOGLE_API_KEY`, `_2`, `_3`… and rotates on a `per_day` 429 (only that scope — pacing is a property of this process and shared by every key, so rotating on a per-minute 429 would burn the whole list against a fault none of them escapes). Its stated invariant is that a key value never reaches output: callers get one via `current()`, everything user-facing uses `label()` ("key 2 of 2"), and `__repr__` is overridden so a traceback cannot dump the list. Verified: `arh campaign --dry-run` output contains no `AQ.Ab8` substring, and `.env` is gitignored at `0600`.

@@ -41,12 +41,27 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 {
   echo "=== $(date -u +%Y-%m-%dT%H:%M:%SZ) starting sitting ==="
 
-  # A full day's pool is ~500 calls at ~6.5s each, so a sitting runs under an hour.
-  # The 3h cap is the outermost backstop: episodes have their own wall-clock
-  # deadline and each model call its own timeout, but a hang below both (a wedged
-  # socket, a stuck lock) would otherwise leave this job running until tomorrow's
-  # cron fires on top of it.
-  timeout --signal=INT --kill-after=60s 3h uv run arh campaign --config smoke --yes
+  # A full day's pool is ~500 calls at ~6.5s each, so one pool runs under an hour.
+  # The cap is the outermost backstop: episodes have their own wall-clock deadline
+  # and each model call its own timeout, but a hang below both (a wedged socket, a
+  # stuck lock) would otherwise leave this job running until the next cron fires on
+  # top of it.
+  #
+  # It scales with the number of configured pools because key rotation means one
+  # sitting now spends a pool *per key*. A fixed 3h would SIGINT a perfectly healthy
+  # three-key sitting partway through and log it as HUNG — a false alarm that also
+  # throws away the rest of the day's quota. 90m/pool is ~65% headroom over the
+  # measured ~54m; the 3h floor keeps the single-key case exactly as it was.
+  # `--dry-run` spends nothing and reads the count from keys.discover(), so this
+  # cannot drift from what the campaign actually rotates through.
+  pools=$(uv run arh campaign --dry-run 2>/dev/null |
+            sed -n 's/^credentials: \([0-9]\{1,\}\) key pool.*/\1/p')
+  [ -z "$pools" ] && pools=1
+  cap=$(( pools * 90 ))
+  [ "$cap" -lt 180 ] && cap=180
+  echo "--- ${pools} key pool(s) configured; watchdog cap ${cap}m"
+
+  timeout --signal=INT --kill-after=60s "${cap}m" uv run arh campaign --config smoke --yes
   status=$?
 
   case "$status" in
@@ -61,7 +76,7 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
     6) echo "--- PACING FAULT: hit the per-minute rate limit, not the daily pool." \
             "The day's quota is likely still available. Lower REQUESTS_PER_SECOND" \
             "in arh/config.py; re-running unchanged will stop the same way." ;;
-    124|130) echo "--- HUNG: killed by the 3h cap — investigate, this should not happen" ;;
+    124|130) echo "--- HUNG: killed by the ${cap}m cap — investigate, this should not happen" ;;
     *) echo "--- campaign exited $status (not a quota stop) — investigate" ;;
   esac
 

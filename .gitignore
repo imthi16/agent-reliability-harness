@@ -4,6 +4,11 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 .env
+# Also the variants, because a rotated-key sitting writes a backup and `.env`
+# alone does not cover `.env.bak.<ts>` — an untracked file holding live keys that
+# any `git add -A` would commit. Backups belong in ~/.cache/arh-backups/; this is
+# the second line of defence for when one is written here anyway.
+.env.*
 
 # results/ is gitignored except the evidence pack: metrics.json, experiment.json,
 # plots, and the raw episodes every number is recomputed from.
