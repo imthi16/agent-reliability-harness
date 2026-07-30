@@ -26,10 +26,10 @@ any of it.
 
 ## Headline
 
-- **pass^1 = 0.917**; no pass^k curve yet — at least one task has only K=1 run, so the collapse is not yet measurable
-- effective per-step success **p̂ = 0.998** → **H50 = 444.7 steps**   (i.i.d. fit R² = -0.54)
-- overall **R = 0.887**  R_Con = 0.775  R_Pred = 1.000  R_Rob = null
-- computed from **16 baseline episodes** (16 total), models: gemini-3.1-flash-lite
+- **pass^1 = 0.944**; no pass^k curve yet — at least one task has only K=1 run, so the collapse is not yet measurable
+- effective per-step success **p̂ = 0.999** → **H50 = 832.0 steps**   (i.i.d. fit R² = -0.81)
+- overall **R = 0.925**  R_Con = 0.851  R_Pred = 1.000  R_Rob = null
+- computed from **32 baseline episodes** (32 total), models: gemini-3.1-flash-lite
 - ⚠️ the i.i.d. `p^n` model fits **worse than a horizontal line** (R² < 0): decay here is not independent per-step compounding.
 - incomplete: R_Rob: not computable from the episodes present
 
@@ -37,39 +37,39 @@ any of it.
 
 | dimension | metric | value | definition |
 |---|---|---|---|
-| Consistency | `C_out` | 0.625 | outcome agreement across the K repeats |
-| Consistency | `C_traj_d` | 0.882 | 1 − mean Jensen–Shannon distance between action-frequency distributions |
-| Consistency | `C_traj_s` | 0.834 | 1 − normalised Levenshtein distance between tool sequences |
-| Consistency | `C_res` | 0.842 | exp(−mean CV) over cost, wall time, api_calls, n_actions, error_count |
-| Consistency | `C_conf` | 0.846 | exp(−CV of confidence) — reported, excluded from R_Con per HAL |
+| Consistency | `C_out` | 0.812 | outcome agreement across the K repeats |
+| Consistency | `C_traj_d` | 0.903 | 1 − mean Jensen–Shannon distance between action-frequency distributions |
+| Consistency | `C_traj_s` | 0.856 | 1 − normalised Levenshtein distance between tool sequences |
+| Consistency | `C_res` | 0.860 | exp(−mean CV) over cost, wall time, api_calls, n_actions, error_count |
+| Consistency | `C_conf` | 0.920 | exp(−CV of confidence) — reported, excluded from R_Con per HAL |
 | Predictability | `P_brier` | 1.000 | 1 − mean squared error of self-reported confidence |
 | Predictability | `P_cal` | 1.000 | 1 − ECE over 10 equal-width confidence bins |
 | Predictability | `P_auroc` | 1.000 | confidence ranks a success above a failure (Mann–Whitney U) |
 | Robustness | `R_prompt` | null | accuracy retained under the committed instruction paraphrases |
 | Robustness | `R_fault` | null | accuracy retained under 15% transient tool faults |
 | Robustness | `R_struct` | null | accuracy retained with observations rendered as YAML (stretch) |
-| **Consistency** | **`R_Con`** | **0.775** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
+| **Consistency** | **`R_Con`** | **0.851** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
 | **Predictability** | **`R_Pred`** | **1.000** | `P_brier` |
 | **Robustness** | **`R_Rob`** | **null** | `mean(R_prompt, R_fault [, R_struct])` |
-| **Overall** | **`R`** | **0.887** | `(R_Con + R_Pred + R_Rob) / 3` |
+| **Overall** | **`R`** | **0.925** | `(R_Con + R_Pred + R_Rob) / 3` |
 
 ## pass^k curve
 
 | k | B=5 | B=10 | B=20 | B=40 | all tasks |
 |---|---|---|---|---|---|
-| 1 | 0.917 | 0.750 | 1.000 | 1.000 | **0.917** |
-| 2 | null | 0.500 | 1.000 | 1.000 | **null** |
-| 3 | null | 0.250 | 1.000 | null | **null** |
-| 4 | null | 0.000 | 1.000 | null | **null** |
+| 1 | 0.917 | 0.875 | 1.000 | 1.000 | **0.944** |
+| 2 | null | 0.750 | 1.000 | 1.000 | **null** |
+| 3 | null | 0.625 | 1.000 | 1.000 | **null** |
+| 4 | null | 0.500 | 1.000 | null | **null** |
 
 ## Horizon decay
 
 | B (steps) | observed s(B) | i.i.d. p̂^B | var(p̂_t) | note |
 |---|---|---|---|---|
-| 5 | 0.917 | 0.992 | 0.021 |  |
-| 10 | 0.750 | 0.985 | 0.000 |  |
-| 20 | 1.000 | 0.969 | 0.000 |  |
-| 40 | 1.000 | 0.940 | 0.000 |  |
+| 5 | 0.917 | 0.996 | 0.021 |  |
+| 10 | 0.875 | 0.992 | 0.031 |  |
+| 20 | 1.000 | 0.983 | 0.000 |  |
+| 40 | 1.000 | 0.967 | 0.000 |  |
 
 ## Intervention: checkpoint + verifier-gated rollback
 
@@ -77,7 +77,7 @@ _the intervention arm has not run — no before/after numbers exist. See EXPERIM
 
 ---
 
-_Generated from `results/metrics.json` (git `3d45fa4`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `f248a42`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 
