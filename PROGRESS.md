@@ -310,7 +310,36 @@ The cap now scales: `90m` per configured pool, floor `3h` so the single-key case
 
 A per-day pool drained at 10:32Z should still be drained at 12:0xZ. So either the stop was not what it was classified as, or the free-tier counter is not the hard daily bucket the harness models it as. Nothing here is safe to conclude from three probes.
 
-What settles it is the sitting in flight (started 12:10:37Z, 3 pools, collecting: 68 → 75 episodes, baseline reached 48/48 and the intervention arm is advancing). Its end-of-run line reports rotations and pools drained. Two rotations *with episodes recorded after each* is the evidence; anything less is not. Append the verdict here when it lands — and if the pool model turns out to be wrong, the `per_day`-only rotation rule and the daily-sitting schedule both rest on it.
+What settles it is the sitting in flight (started 12:10:37Z, 3 pools). Its end-of-run line reports rotations and pools drained. Two rotations *with episodes recorded after each* is the evidence; anything less is not.
+
+### Verdict: confirmed, and the day's arithmetic is the proof (2026-07-30, 14:58Z)
+
+The sitting ended on quota at 14:58:15Z, exit 3: **21 episodes, 495 model calls, 2 rotations, 3 pools drained**, with episodes recorded after each rotation. Baseline closed at 48/48 and the intervention arm reached 41/48.
+
+The single number that settles it is the day's total, not the rotation count — a rotation only proves the harness *tried* the next key:
+
+```
+07:09-08:16   52 eps    980 calls
+12:12-12:30   10 eps    316 calls
+14:46-14:56   11 eps    179 calls
+                       ----------
+                       1475 calls  ~= 3 x 500
+```
+
+Before today the observed ceiling was ~1000/day on two pools, and 1475 does not fit inside it. Keys 1 and 2 entered the 12:10 sitting with ~20 calls of residue between them (980 of their 1000 spent that morning), which is why both answered 200 to a one-token probe at 12:0xZ and still 429'd within minutes — **and it is why the probe was worthless as evidence, exactly as the rule above says.** A pool with 20 calls left and a pool with 500 are indistinguishable from a successful call. The third key then carried essentially the whole sitting: 495 of its 500.
+
+So the per-project pool model holds, and the daily ceiling is now ~1500.
+
+### What the stall cost, and what it did not (2026-07-30)
+
+The sitting recorded nothing between 12:30:57Z and 14:44Z — 2h13m, roughly half of it. It cost **wall clock, not quota**: 495 of key 3's 500 calls were still spent, so the sitting collected what the pool allowed. Under cron that is survivable. It stops being survivable the moment a fourth pool is added, because the sitting would then need more wall clock than the watchdog allows and the tail of the day's quota would go unspent.
+
+Not yet diagnosed, and deliberately not guessed at here. The suspected mechanism is repeated quota-failed attempts at `files-b40-t1|k2` being discarded and retried — a b40 episode deadline is ~2000s, so four discarded attempts is ~2h13m — but discarded episodes are never written, which is precisely why there is no evidence on disk either way. **That is the actionable gap: a discarded attempt leaves no trace, so a sitting can lose half its wall clock with nothing in the record naming the cause.** A counter of discarded attempts per work item, printed in the end-of-sitting summary, would have answered this in one line.
+
+Two smaller findings from the same investigation:
+
+- **`started_at` is stamped at record construction, i.e. episode *end*** (`runner/record.py:154`, a pydantic `default_factory`). Reconstructing a timeline from it is wrong by one episode's duration, which during this investigation produced the impossible reading of an episode 55s old with a 161s wall time. No metric consumes the field, so nothing collected is invalid — but anything in the evidence pack that reads like a start time is not one.
+- **One episode of 79 has more actions than API calls**: `files-b40-t1|k2`, 31 actions against 18 calls, recorded `success=True`. The 31 actions are unremarkable (that is the clean canonical path; k0/k1's 61 reflect the documented ~1.8x error-recovery multiplier). 18 calls is not, because `PARALLEL_TOOL_CALLS = False` should force one action per call, and PROGRESS.md already records a batched turn silently truncating a trajectory once before. It is the episode that completed immediately after the stall, so the two anomalies are likely one event. It feeds `pass^k`, `C_res` and cost as if it were an ordinary success.
 
 ## Two accelerators, both authorised (2026-07-30)
 
