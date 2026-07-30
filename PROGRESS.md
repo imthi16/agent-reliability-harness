@@ -153,6 +153,8 @@ Reason (2) is the dangerous one: that model has its own free-tier pool, which ma
 
 Net: the free-tier daily ceiling is the binding constraint and a second key on the same project does not move it. The only levers remain waiting for the reset (automated) or enabling billing.
 
+> **Superseded in part on 2026-07-30** — see "A second key on a *different project* does move the ceiling" below. The conclusion above is correct for a same-project key, which is what was tested here; it does not generalise to every replacement key, and the probe method used above cannot tell the two cases apart.
+
 ## Dress rehearsal of the completed study (2026-07-29)
 
 Nothing downstream had ever executed on a *complete* dataset. `R_Rob`, the paired intervention comparison, `pass^k` at full K, the intervention figure and the README headline-with-a-real-collapse were all unexercised code paths waiting at the finish line. So all four arms (192 episodes) were generated with the replay agent **in the scratch directory only** and pushed through `arh metrics` → `arh report` → `--inject`.
@@ -293,6 +295,31 @@ So: **no billing required, no scope cut required, ~12 unattended sittings.** Bui
 
 Found while testing: the multi-arm tests needed a stub that builds ids via the real `episode_id`. The existing `_StubEpisode` hardcodes the `|base` suffix, which gives the intervention arm the *same* ids as the control arm — the resume logic would then treat the treated arm as already complete and run nothing at all, silently.
 
+## A second key on a *different project* does move the ceiling (2026-07-30)
+
+A replacement `GOOGLE_API_KEY` was supplied. The same thing was tried on 2026-07-29 and yielded 0 episodes, so the prior on this was low — but this key behaves differently, and the difference is the *project*, not the key.
+
+**How it was established, which matters more than the result.** Yesterday's method — probe the new key, see a success, conclude a fresh pool — is what produced the wrong answer, because a fresh or lag-accounted pool answers for either key. So the probe was deferred to the one moment it is diagnostic: **immediately after the old key provably exhausted its own pool.**
+
+```
+sitting 07:06-07:38 UTC on the OLD key: 16 episodes, 490 model calls, then 429
+
+OLD key probe -> 429  quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier
+                      quotaValue: 500      (classified per_day)
+NEW key probe -> 200  same model, same minute
+```
+
+Succeeding against a model whose *per-project* pool is exhausted is only possible from a different project. Then, because "one successful call does not mean a usable pool" is a trap this repo has already fallen into, the claim was checked the only way that counts — a real sitting on the new key **recorded episodes** (33 and climbing at the time of writing) rather than a lone probe.
+
+Consequences:
+
+- **Baseline reached 32/48 today** instead of stalling at 16/48, and the new key's untouched 500 is being spent now. Two pools = **~1000 calls/day**, which roughly halves the ~10 remaining sittings.
+- **The two keys are complementary, not a replacement.** The harness reads a single `GOOGLE_API_KEY`, so today's gain came from swapping at exhaustion by hand. Rotating keys on a `per_day` 429 — now cleanly detectable, see below — would capture both pools per sitting automatically. **Not built**: it touches credential handling, and the study completes without it.
+- **Nothing collected is invalidated.** Same model (`gemini-3.1-flash-lite`), same provider, same published prices; the project a request is billed to is not a property of the agent under test. Episodes from both keys pool legitimately for `pass^k`.
+- The old key is preserved at `~/.cache/arh-backups/env.before-newkey.20260730T073544Z.bak`; `.env` is gitignored, never committed, and now `0600`.
+
+**The generalisable rule, since this question will recur:** a replacement key is only worth testing against an *exhausted* pool, and the answer lives in the 429's `quotaId`/`quotaValue`, never in a successful call.
+
 ### The quota stop logged a conclusion and threw away its evidence (2026-07-30)
 
 The schedule is now working — the 07:06 UTC sitting collected episodes against a fresh pool, confirming the 4-hourly probe design above. Checking *why* the preceding four sittings collected nothing exposed that the harness could not actually answer the question.
@@ -317,6 +344,8 @@ Fixed by `quota_scope(detail) -> "per_day" | "per_minute" | "unspecified"` and b
 The three quota-stop print sites (`arh run`, `arh campaign`, `arh experiment`) collapsed onto one `_print_quota_stop` helper — the single-arm commands are the *most* likely to hit a per-minute stop and had the least informative message.
 
 `uv run pytest -q` → **238 passed** (6 new: the classifier against verbatim live-429 shapes, the precedence pin, and two campaign-level tests asserting the 429 survives the episode that was correctly discarded).
+
+**Validated against a real 429 the same day**, not only against fixtures: when the 07:06 UTC sitting exhausted its pool, `quota_scope` classified the live error `per_day` off `quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier`. That live error also re-confirmed the misleading `retryDelay` documented in the parent section — it advised `retry in 11.79s` for a pool that refills at midnight Pacific.
 
 ### The schedule would have made zero progress, forever (2026-07-29)
 
