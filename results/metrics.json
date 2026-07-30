@@ -30,8 +30,8 @@
     "R_Pred": 1.0,
     "R_Rob": null
   },
-  "generated_at": "2026-07-30T08:17:10.344329+00:00",
-  "git_sha": "ec8a08c",
+  "generated_at": "2026-07-30T09:11:43.784841+00:00",
+  "git_sha": "60b5b25",
   "headline": {
     "delta_points": 4.166666666666674,
     "h50": 1128.5403584755218,
@@ -158,13 +158,104 @@
     },
     "k_max_comparable": true,
     "n_paired_cells": 22,
+    "preregistered": true,
     "unpaired_episodes_excluded": {
       "control_only": 24,
       "intervention_only": 0
     },
+    "variant": "pruned",
     "warnings": [
       "rollbacks occurred yet the treated arm used no more tokens than the control \u2014 retries should cost something, so token accounting is suspect"
     ]
+  },
+  "intervention_by_variant": {
+    "pruned": {
+      "control": {
+        "R_Con": 0.8247451311353491,
+        "R_Pred": 1.0,
+        "accuracy": 0.9090909090909091,
+        "failure_modes": {
+          "step_limit": 2
+        },
+        "h50": 735.3765182052945,
+        "k_max": 2,
+        "mean_api_calls": 24.136363636363637,
+        "mean_cost_usd": 0.03475113095238095,
+        "mean_n_actions": 22.136363636363637,
+        "mean_rollbacks": 0.0,
+        "mean_total_tokens": 114689.90909090909,
+        "mean_wall_time_s": 102.11017152590912,
+        "n_episodes": 22,
+        "p_hat": 0.9990578695476667,
+        "pass_1": 0.9166666666666666,
+        "pass_k": {
+          "1": 0.9166666666666666,
+          "2": 0.8333333333333334
+        },
+        "pass_k_max": 0.8333333333333334,
+        "s_by_bucket": {
+          "10": 0.875,
+          "20": 1.0,
+          "40": 1.0,
+          "5": 0.875
+        },
+        "verifier_model_calls": 0
+      },
+      "delta": {
+        "R_Con": 0.10697240327622615,
+        "R_Pred": 0.0,
+        "accuracy_points": -63.63636363636363,
+        "cost_multiple_api_calls": 0.2900188323917137,
+        "cost_multiple_tokens": 0.09029485830963967,
+        "cost_multiple_usd": 0.10528270826154246,
+        "h50": -727.0431848719611,
+        "p_hat": -0.07887021892279167,
+        "pass_1_points": -58.33333333333333,
+        "pass_k_max_points": -50.0
+      },
+      "intervention": {
+        "R_Con": 0.9317175344115752,
+        "R_Pred": 1.0,
+        "accuracy": 0.2727272727272727,
+        "failure_modes": {
+          "verifier_exhausted": 16
+        },
+        "h50": 8.333333333333332,
+        "k_max": 2,
+        "mean_api_calls": 7.0,
+        "mean_cost_usd": 0.003658693181818182,
+        "mean_n_actions": 5.7272727272727275,
+        "mean_rollbacks": 1.4545454545454546,
+        "mean_total_tokens": 10355.90909090909,
+        "mean_wall_time_s": 21.79675050250047,
+        "n_episodes": 22,
+        "p_hat": 0.9201876506248751,
+        "pass_1": 0.3333333333333333,
+        "pass_k": {
+          "1": 0.3333333333333333,
+          "2": 0.3333333333333333
+        },
+        "pass_k_max": 0.3333333333333333,
+        "s_by_bucket": {
+          "10": 0.5,
+          "20": 0.0,
+          "40": 0.0,
+          "5": 0.5
+        },
+        "verifier_model_calls": 0
+      },
+      "k_max_comparable": true,
+      "n_paired_cells": 22,
+      "preregistered": true,
+      "unpaired_episodes_excluded": {
+        "control_only": 24,
+        "intervention_only": 0
+      },
+      "variant": "pruned",
+      "warnings": [
+        "rollbacks occurred yet the treated arm used no more tokens than the control \u2014 retries should cost something, so token accounting is suspect"
+      ]
+    }
   },
   "langsmith_projects": [],
   "n_baseline_episodes": 46,

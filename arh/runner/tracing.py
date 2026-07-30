@@ -103,6 +103,9 @@ def trace_episode(
     temperature: float,
     perturbation: str,
     intervention: bool,
+    # Tagged separately from `intervention` so the pre-registered and post-hoc arms
+    # are filterable in LangSmith; every number must stay traceable to its arm.
+    intervention_variant: str = "pruned",
     git_sha: str,
     task_id: str,
     bucket: int,
@@ -127,13 +130,19 @@ def trace_episode(
     handle.project = project_name(config, temperature, perturbation, intervention, git_sha)
     handle.tags = run_tags(task_id=task_id, bucket=bucket, seed=seed, k_index=k_index,
                            perturbation=perturbation, intervention=intervention)
+    if intervention:
+        # Only on treated runs: an `iv:pruned` tag on every control run would be
+        # noise, and the control has no variant.
+        handle.tags = [*handle.tags, f"iv:{intervention_variant}"]
     try:
         with collect_runs() as collected, tracing_context(
             project_name=handle.project,
             tags=handle.tags,
             metadata={"task_id": task_id, "bucket": bucket, "seed": seed,
                       "k_index": k_index, "perturbation": perturbation,
-                      "intervention": intervention, **(metadata or {})},
+                      "intervention": intervention,
+                      "intervention_variant": intervention_variant if intervention else None,
+                      **(metadata or {})},
         ):
             yield handle
     finally:

@@ -109,7 +109,16 @@ def compute_metrics(records: Iterable[EpisodeRecord]) -> dict:
         "robustness": robustness,
         "dimensions": dims,
         "R": overall,
+        # The pre-registered arm keeps the `intervention` key it has always had, so
+        # existing readers (report tables, the README block) keep working unchanged.
         "intervention": compare_arms(records),   # None until Phase 5 has run
+        # Every treated variant, keyed by name. Reported side by side rather than
+        # merged: the post-hoc arm is a declared deviation and must never stand in
+        # for the pre-registered result.
+        "intervention_by_variant": {
+            v: compare_arms(records, v)
+            for v in sorted({r.intervention_variant for r in records if r.intervention})
+        } or None,
         "incomplete": _incomplete(dims, curve, fit),
     }
 
@@ -176,20 +185,29 @@ def _ratio(after: float | None, before: float | None) -> float | None:
     return after / before
 
 
-def compare_arms(records: Iterable[EpisodeRecord]) -> dict | None:
-    """Control vs intervention over the cells both arms actually ran.
+def compare_arms(records: Iterable[EpisodeRecord],
+                 variant: str = "pruned") -> dict | None:
+    """Control vs one intervention variant, over the cells both arms actually ran.
 
-    Returns None when no intervention episode exists — the honest answer before
-    the experiment has been run, rather than a table of zeros.
+    Returns None when that variant ran no episodes — the honest answer before the
+    experiment has been run, rather than a table of zeros.
 
     The comparison is **paired**: only (task, k, temperature, perturbation) cells
     present in both arms are counted. An unpaired comparison would let a
     part-finished intervention arm that happens to cover the short buckets beat a
     control arm covering all four, and the difference would read as an effect.
+
+    `variant` selects *one* treated arm. Filtering on `r.intervention` alone would
+    pool the pre-registered mechanism with the declared post-hoc one, and since the
+    pre-registered arm scores 0/16 on `pipeline` while the post-hoc arm exists
+    precisely to fix that, the blend would report a middling effect belonging to
+    neither — a number with no mechanism behind it, and nothing in the output
+    saying so.
     """
     records = list(records)
     control = [r for r in records if not r.intervention]
-    treated = [r for r in records if r.intervention]
+    treated = [r for r in records
+               if r.intervention and r.intervention_variant == variant]
     if not treated:
         return None
 
@@ -219,6 +237,10 @@ def compare_arms(records: Iterable[EpisodeRecord]) -> dict | None:
     }
     return {
         "n_paired_cells": len(shared),
+        # Which treated mechanism this row describes. Carried in the payload so a
+        # comparison lifted out of metrics.json cannot be mistaken for the other arm.
+        "variant": variant,
+        "preregistered": variant == "pruned",
         "unpaired_episodes_excluded": unpaired,
         "k_max_comparable": before["k_max"] == after["k_max"],
         "control": before,

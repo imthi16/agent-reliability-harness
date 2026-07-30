@@ -350,21 +350,27 @@ class _ArmAwareStub:
     def __init__(self, *, quota_after=None):
         self.quota_after = quota_after
         self.calls = 0
-        self.seen: list[tuple[str, bool]] = []
+        # Variant included: both intervention arms are ("none", True), so a stub
+        # blind to the variant cannot tell the pre-registered arm from the post-hoc
+        # one and every ordering assertion below would silently collapse them.
+        self.seen: list[tuple[str, bool, str]] = []
 
     def __call__(self, task, model, **kw):
         from arh.runner.episode import episode_id
         from arh.runner.record import EpisodeRecord
         self.calls += 1
         quota = self.quota_after is not None and self.calls > self.quota_after
-        self.seen.append((kw["perturbation"], kw["intervention"]))
+        self.seen.append((kw["perturbation"], kw["intervention"],
+                          kw.get("intervention_variant", "pruned")))
         return EpisodeRecord(
             episode_id=episode_id(task, kw["k_index"], kw["temperature"],
-                                  kw["perturbation"], kw["intervention"]),
+                                  kw["perturbation"], kw["intervention"],
+                                  kw.get("intervention_variant", "pruned")),
             task_id=task.task_id, domain=task.domain, bucket=task.bucket,
             variant=task.variant, seed=task.seed, k_index=kw["k_index"],
             temperature=kw["temperature"], perturbation=kw["perturbation"],
             intervention=kw["intervention"], success=not quota, api_calls=3,
+            intervention_variant=kw.get("intervention_variant", "pruned"),
             failure_mode="provider_error" if quota else None,
             error_detail="RESOURCE_EXHAUSTED: quota" if quota else None,
         )
@@ -382,31 +388,40 @@ def test_arms_run_in_priority_order(tmp_path, patched):
     stub = patched(_ArmAwareStub())
     run_all_arms("smoke", tmp_path / "e.jsonl")
 
-    assert DEFAULT_ARMS == ("baseline", "intervention", "prompt", "fault")
+    # intervention_loc is the declared post-hoc arm; it runs straight after the
+    # pre-registered one because together they are the Stage-4 deliverable, and
+    # before the perturbation arms because R_Rob is one dimension of three.
+    assert DEFAULT_ARMS == ("baseline", "intervention", "intervention_loc",
+                            "prompt", "fault")
     # struct is defined but not default: it is the Phase-7 stretch arm and would
     # add ~3 days to a quota-bound schedule nobody asked to extend.
-    assert ARM_NAMES == ["baseline", "intervention", "prompt", "fault", "struct"]
+    assert ARM_NAMES == ["baseline", "intervention", "intervention_loc",
+                         "prompt", "fault", "struct"]
     order, seen = [], set()
-    for pert, iv in stub.seen:
-        key = ("intervention" if iv else pert)
+    for pert, iv, var in stub.seen:
+        key = (f"intervention:{var}" if iv else pert)
         if key not in seen:
             seen.add(key)
             order.append(key)
-    assert order == ["none", "intervention", "prompt", "fault"]
+    assert order == ["none", "intervention:pruned", "intervention:localized",
+                     "prompt", "fault"]
 
 
 def test_all_arms_complete_and_are_not_double_counted(tmp_path, patched):
-    from arh.runner.orchestrate import run_all_arms
+    from arh.runner.orchestrate import DEFAULT_ARMS, run_all_arms
 
     out = tmp_path / "e.jsonl"
     patched(_ArmAwareStub())
     totals = run_all_arms("smoke", out)
 
-    assert totals["completed"] == 4 * 48          # four arms x 48 episodes
+    expected = len(DEFAULT_ARMS) * 48
+    assert totals["completed"] == expected
     assert totals["remaining"] == 0
     records = read_records(out)
-    assert len(records) == 4 * 48
-    assert len({r.episode_id for r in records}) == 4 * 48, "ids must be unique per arm"
+    assert len(records) == expected
+    # The real risk when an arm is added: two arms colliding on episode_id, which
+    # makes the second look already-complete and silently run nothing.
+    assert len({r.episode_id for r in records}) == expected, "ids must be unique per arm"
 
     # A second sitting must spend nothing.
     again = run_all_arms("smoke", out)
@@ -423,8 +438,9 @@ def test_quota_stop_halts_every_later_arm(tmp_path, patched):
 
     assert totals["stopped_on_quota"] is True
     assert totals["completed"] == 10
-    assert totals["remaining"] == 4 * 48 - 10
-    assert all(not iv for _, iv in stub.seen), "must not have reached the intervention arm"
+    from arh.runner.orchestrate import DEFAULT_ARMS
+    assert totals["remaining"] == len(DEFAULT_ARMS) * 48 - 10
+    assert all(not iv for _, iv, _ in stub.seen), "must not have reached the intervention arm"
     assert len(read_records(out)) == 10
 
 
@@ -436,7 +452,7 @@ def test_arm_subset_is_honoured(tmp_path, patched):
     totals = run_all_arms("smoke", out, arms=("baseline", "fault"))
 
     assert totals["completed"] == 2 * 48
-    assert {pert for pert, _ in stub.seen} == {"none", "fault"}
+    assert {pert for pert, _, _ in stub.seen} == {"none", "fault"}
     assert set(totals["arms"]) == {"baseline", "fault"}, "unselected arms must not run"
 
 
@@ -512,12 +528,13 @@ def test_struct_arm_is_defined_but_not_run_by_default(tmp_path, patched):
     out = tmp_path / "e.jsonl"
     stub = patched(_ArmAwareStub())
     run_all_arms("smoke", out)
-    assert "struct" not in {pert for pert, _ in stub.seen}
+    assert "struct" not in {pert for pert, _, _ in stub.seen}
 
     stub2 = patched(_ArmAwareStub())
     run_all_arms("smoke", out, arms=("struct",))
-    assert {pert for pert, _ in stub2.seen} == {"struct"}
-    assert len(read_records(out)) == 5 * 48
+    assert {pert for pert, _, _ in stub2.seen} == {"struct"}
+    from arh.runner.orchestrate import DEFAULT_ARMS
+    assert len(read_records(out)) == (len(DEFAULT_ARMS) + 1) * 48
 
 
 def test_timeouts_are_scored_but_counted_separately(tmp_path, patched):

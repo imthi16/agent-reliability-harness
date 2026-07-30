@@ -499,6 +499,104 @@ def test_baseline_profile_excludes_intervention_episodes():
     assert m["pass_k"]["1"] == 0.0            # the control's number, undiluted
 
 
+# ---------------------------------------------------- declared post-hoc variant
+
+
+def test_preregistered_arm_keeps_its_episode_id_suffix():
+    """`|iv` must not move. 22 pre-registered episodes are already on disk.
+
+    Renaming the suffix would make every one of them look pending, re-spending
+    ~1100 free-tier calls — several days at 500/day — to reproduce data we have.
+    """
+    from arh.runner.episode import episode_id
+    task = load_suite()[0]
+
+    pre = episode_id(task, 0, 0.7, "none", True, "pruned")
+    post = episode_id(task, 0, 0.7, "none", True, "localized")
+
+    assert pre.endswith("|iv")
+    assert episode_id(task, 0, 0.7, "none", True) == pre, "'pruned' must be the default"
+    assert post != pre, "the arms must not collide, or the second runs nothing"
+    assert episode_id(task, 0, 0.7, "none", False).endswith("|base")
+
+
+def test_localized_variant_quotes_the_failed_arguments_back():
+    """The one thing the post-hoc arm changes.
+
+    The pre-registered hint names only what was *expected*, which is why all 16
+    real pipeline episodes retried a byte-identical call: the pruned AIMessage was
+    the only record of what the agent actually passed.
+    """
+    from arh.intervention.rollback import LOCALIZED_RETRY_HINT, RETRY_HINT
+
+    args = {"src": "sales_q1", "colum": "amount"}   # note the typo'd key
+    localized = LOCALIZED_RETRY_HINT.format(
+        step=2, reason="the call failed: invalid arguments", tool="filter_rows", args=args)
+    pruned = RETRY_HINT.format(step=2, reason="the call failed: invalid arguments")
+
+    assert "colum" in localized, "the agent must be able to see its own mistake"
+    assert "filter_rows" in localized
+    assert "colum" not in pruned, "the pre-registered arm must stay as registered"
+
+
+def test_both_variants_still_prune_the_failed_turn(suite):
+    """The post-hoc arm relaxes *localization*, not pruning.
+
+    If it also stopped pruning it would be a different experiment — the
+    self-conditioning control (2509.09677) would be gone and the comparison would
+    no longer isolate one change.
+    """
+    task = suite["pipeline-b05-t1"]
+    doomed = [{"tool": "load_dataset", "args": {"source": "no_such_q9", "dest": "x"}}]
+
+    recs = {v: run_episode(task, ReplayModel(doomed + task.solution, max_retries=99),
+                           intervention=True, intervention_variant=v)
+            for v in ("pruned", "localized")}
+
+    for variant, rec in recs.items():
+        assert rec.n_rollbacks == MAX_RETRIES_PER_STEP, variant
+        assert rec.intervention_variant == variant
+    assert recs["pruned"].episode_id != recs["localized"].episode_id
+
+
+def test_an_unknown_variant_fails_loudly():
+    """A typo'd arm name must not silently run the pre-registered mechanism and
+    then be reported as the post-hoc one."""
+    from arh.intervention.checkpointer import EpisodeCheckpointer
+    from arh.intervention.rollback import RollbackPolicy
+    from arh.intervention.verifier import StepVerifier
+
+    env = make_env("pipeline", 1)
+    with pytest.raises(ValueError, match="unknown intervention variant"):
+        RollbackPolicy(env, StepVerifier("pipeline", "do it"),
+                       EpisodeCheckpointer("e1", None), variant="localised")  # en-GB typo
+
+
+def test_compare_arms_never_pools_the_two_variants():
+    """Blending them would report an effect belonging to neither mechanism.
+
+    The pre-registered arm scores 0/16 on pipeline; the post-hoc arm exists to fix
+    exactly that. Pooling produces a middling number with no mechanism behind it
+    and nothing in the output disclosing the mix.
+    """
+    control = [_rec(k=k, success=True) for k in range(4)]
+    pruned = [_rec(k=k, intervention=True, success=False) for k in range(4)]
+    localized = [_rec(k=k, intervention=True, success=True,
+                      intervention_variant="localized") for k in range(4)]
+
+    pre = compare_arms(control + pruned + localized, "pruned")
+    post = compare_arms(control + pruned + localized, "localized")
+
+    assert pre["intervention"]["accuracy"] == 0.0, "the failing arm must stay failing"
+    assert post["intervention"]["accuracy"] == 1.0, "the fixed arm must stay fixed"
+    assert (pre["variant"], pre["preregistered"]) == ("pruned", True)
+    assert (post["variant"], post["preregistered"]) == ("localized", False)
+    assert compare_arms(control + pruned) is not None
+    assert compare_arms(control + localized, "pruned") is None, (
+        "absent variant must report None, not silently borrow the other arm"
+    )
+
+
 def test_compare_arms_is_none_before_the_experiment_runs():
     assert compare_arms([_rec(k=k) for k in range(4)]) is None
 

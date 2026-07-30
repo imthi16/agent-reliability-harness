@@ -121,7 +121,8 @@ uv run arh experiment --compare-only           # recompute the table, spends not
 ```
 
 Both arms write to `results/raw/episodes.jsonl`; `episode_id` ends `|base` or
-`|iv`, so the arms cannot collide and either can resume after a quota stop.
+`|iv` (and `|ivloc` for the post-hoc arm added in 5b), so the arms cannot collide
+and any of them can resume after a quota stop.
 `results/experiment.json` holds the full paired comparison.
 
 Deviations from CLAUDE.md's Phase-5 sketch, both deliberate:
@@ -135,11 +136,61 @@ Deviations from CLAUDE.md's Phase-5 sketch, both deliberate:
   affordable on the free tier, and the deterministic checks cover the dominant
   failure signal (the pilot episodes averaged 5–9 failed tool calls each).
 
+## 5b. Declared deviation, added 2026-07-30 AFTER first read-out
+
+**This section was written after seeing data. Everything above it was not.** The
+distinction is the whole point of the file, so the added arm is reported *beside*
+the pre-registered one and never in place of it.
+
+**What the first data showed.** 22 intervention episodes ran. Every `pipeline`
+task failed — **0/16**, all `verifier_exhausted` — while the same tasks pass in
+the control arm and `files` passed 6/6 under the intervention. The cause was
+measured, not inferred: comparing `args_hash` across the three failed calls in
+each episode, **16/16 retried a byte-identical failing call**, at T=0.7. Sixteen
+independent stochastic episodes reproducing one action three times is not
+variance. The agent had no new information.
+
+It had none because step (3) prunes the failed attempt, and that pruned
+`AIMessage` is the only record of *what arguments the agent passed*. The hint
+names the tool, the error and the expected arguments — never the supplied ones.
+So the agent is told to "retry differently" against a diff it cannot see.
+
+**Why this is a defensible design correction and not tuning-to-win.** The
+pre-registration cited 2509.09677 for pruning. That result is about *reasoning*
+errors: a model re-reading its own wrong chain entrenches it. A **schema** error
+is the inverse — the failed attempt is the one thing identifying the fix. The
+registration applied the mechanism outside the regime its citation supports, and
+the 0/16 is the consequence. Quoting the arguments back is error localization in
+the sense of Tyen et al. (2311.08516): external, factual, about the *action*
+rather than the reasoning.
+
+**The added arm changes exactly one thing.** `intervention_loc`
+(`intervention_variant="localized"`) uses `LOCALIZED_RETRY_HINT`, which appends
+the arguments the agent passed. Pruning still happens, in both arms — a test pins
+that, because if the post-hoc arm also stopped pruning it would be a different
+experiment and the self-conditioning control would be gone. Same tasks, seeds, K,
+temperatures, verifier, and retry cap.
+
+**Reporting rules for this arm, fixed now rather than after seeing its numbers:**
+
+- `metrics.json` keeps `intervention` as the **pre-registered** comparison and adds
+  `intervention_by_variant`; each carries `variant` and `preregistered` so a table
+  lifted out of context cannot be mistaken for the other arm.
+- `compare_arms` filters by variant. Pooling them would blend a 0/16 arm with the
+  arm built to fix it and report a middling effect belonging to neither.
+- Episode ids: pre-registered stays `|iv` (22 episodes already on disk), post-hoc
+  is `|ivloc`.
+- **If the post-hoc arm also fails, that is reported too.** It is one declared
+  correction, not licence to iterate until something wins.
+
 ## 6. Results
 
-**Not yet run.** Blocked on free-tier quota; the control arm is 14/48 complete.
-No numbers will be written here until both arms have real episodes on disk, and
-`results/experiment.json` will be the source for every figure quoted.
+**Partially run — see 5b for the first read-out and the deviation it prompted.**
+Numbers below stay blank until both arms are complete.
+
+As of 2026-07-30: control 46/48, pre-registered intervention 22/48, post-hoc
+`intervention_loc` 0/48. No headline numbers are written here until the arms are
+complete, and `results/experiment.json` will be the source for every figure quoted.
 
 The mechanism is nonetheless verified end to end without a provider, on the
 scripted replay agent (`tests/test_intervention.py`, 38 tests): under injected

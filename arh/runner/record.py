@@ -122,6 +122,14 @@ class EpisodeRecord(BaseModel):
     # The intervention buys reliability with extra actions and tokens, so its
     # overhead has to be measurable per episode or the before/after table can
     # report a pass^k gain without its price.
+    # Which intervention mechanism produced this episode. Defaults to the
+    # pre-registered one so the 22 episodes recorded before this field existed load
+    # unchanged and land in the right arm without a migration.
+    #   "pruned"    — EXPERIMENT.md as registered: failed turn pruned, hint names
+    #                 only the expected arguments.
+    #   "localized" — declared post-hoc: same pruning, hint also quotes back the
+    #                 arguments the agent passed. See intervention/rollback.py.
+    intervention_variant: str = "pruned"
     n_rollbacks: int = 0
     n_verifier_checks: int = 0
     n_verifier_model_calls: int = 0      # VERIFIER_MODEL calls: separately billed

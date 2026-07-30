@@ -43,6 +43,31 @@ MAX_RETRIES_PER_STEP = 2  # per CLAUDE.md; then the episode fails verifier_exhau
 RETRY_HINT = ("Step {step} failed verification: {reason}. "
               "The environment has been rolled back to before that step. Retry differently.")
 
+# The post-hoc variant. Identical to RETRY_HINT except that it quotes back the call
+# the agent actually made.
+#
+# Why a second variant exists at all: the pre-registered arm scored 0/16 on every
+# `pipeline` task, and the cause was measured, not guessed — all 16 episodes retried
+# a *byte-identical* failing call (matching `args_hash`) at T=0.7. Pruning removes
+# the agent's own `AIMessage`, which is the only record of what arguments it passed,
+# while the hint names only what was expected. The agent is asked to "retry
+# differently" against a diff it cannot see, so it regenerates the same call.
+#
+# That is anti-self-conditioning (2509.09677) applied outside what motivates it.
+# That result concerns *reasoning* errors, where re-reading a wrong chain entrenches
+# it. A **schema** error is the inverse: the failed attempt is the one thing that
+# identifies the fix. Quoting the arguments back is error localization in the sense
+# of Tyen et al. (2311.08516) — external, factual, and about the action rather than
+# the reasoning — so the pruning of the failed reasoning turn is still in force.
+LOCALIZED_RETRY_HINT = (
+    "Step {step} failed verification: {reason}. "
+    "You called `{tool}` with these arguments: {args}. "
+    "The environment has been rolled back to before that step. Retry differently.")
+
+# Pre-registered vs declared post-hoc. Named rather than a bare bool so the arm a
+# record came from is legible in the dataset years later.
+INTERVENTION_VARIANTS = ("pruned", "localized")
+
 
 @dataclass
 class InterventionStats:
@@ -74,11 +99,17 @@ class RollbackPolicy:
         checkpointer: EpisodeCheckpointer,
         *,
         max_retries: int = MAX_RETRIES_PER_STEP,
+        variant: str = "pruned",
     ) -> None:
+        if variant not in INTERVENTION_VARIANTS:
+            raise ValueError(f"unknown intervention variant {variant!r}; "
+                             f"choose from {INTERVENTION_VARIANTS}")
         self.env = env
         self.verifier = verifier
         self.checkpointer = checkpointer
         self.max_retries = max_retries
+        # Default is the pre-registered mechanism, so nothing silently switches arms.
+        self.variant = variant
         self.stats = InterventionStats()
         self.exhausted = False
 
@@ -121,7 +152,7 @@ class RollbackPolicy:
 
         if verdict.ok:
             return self._accept()
-        return self._reject(verdict, messages)
+        return self._reject(verdict, messages, tool, args)
 
     # ------------------------------------------------------------- outcomes
 
@@ -132,7 +163,8 @@ class RollbackPolicy:
         self.checkpointer.save(self.verified_steps, self.env)
         return {}
 
-    def _reject(self, verdict: StepVerdict, messages: list[Any]) -> dict:
+    def _reject(self, verdict: StepVerdict, messages: list[Any],
+                tool: str, args: dict) -> dict:
         step_no = self.verified_steps + 1
         used = self._retries.get(self.verified_steps, 0) + 1
         self._retries[self.verified_steps] = used
@@ -162,7 +194,15 @@ class RollbackPolicy:
 
         removals = _prune_last_exchange(messages)
         self.stats.n_messages_pruned += len(removals)
-        hint = RETRY_HINT.format(step=step_no, reason=verdict.reason)
+        # The failed turn is pruned in BOTH variants — what differs is only whether
+        # the arguments survive as an external, factual statement in the hint. The
+        # message carrying them is a HumanMessage from the verifier, not the agent's
+        # own reasoning turn, so self-conditioning on prior reasoning stays blocked.
+        if self.variant == "localized":
+            hint = LOCALIZED_RETRY_HINT.format(
+                step=step_no, reason=verdict.reason, tool=tool, args=args)
+        else:
+            hint = RETRY_HINT.format(step=step_no, reason=verdict.reason)
         return {"messages": [*removals, HumanMessage(hint)]}
 
 

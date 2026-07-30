@@ -119,11 +119,13 @@ class WorkItem:
     perturbation: str = "none"
     wording_index: int = 0
     intervention: bool = False
+    intervention_variant: str = "pruned"
 
     @property
     def episode_id(self) -> str:
         return episode_id(self.task, self.k_index, self.temperature,
-                          self.perturbation, intervention=self.intervention)
+                          self.perturbation, intervention=self.intervention,
+                          intervention_variant=self.intervention_variant)
 
     @property
     def est_calls(self) -> int:
@@ -132,7 +134,8 @@ class WorkItem:
 
 
 def plan_campaign(config: str, *, perturbations: tuple[str, ...] = ("none",),
-                  intervention: bool = False) -> list[WorkItem]:
+                  intervention: bool = False,
+                  intervention_variant: str = "pruned") -> list[WorkItem]:
     """Every episode a named config implies, in a stable order.
 
     `intervention=True` plans the treated arm over the *same* tasks, seeds, K and
@@ -146,7 +149,8 @@ def plan_campaign(config: str, *, perturbations: tuple[str, ...] = ("none",),
     ):
         # R_prompt cycles the three committed paraphrases across the K repeats
         wording = (k % 3) + 1 if pert == "prompt" else 0
-        items.append(WorkItem(task, k, temp, pert, wording, intervention))
+        items.append(WorkItem(task, k, temp, pert, wording, intervention,
+                              intervention_variant))
     return items
 
 
@@ -194,6 +198,7 @@ def run_campaign(
     max_episodes: int | None = None,
     on_episode: Callable[[EpisodeRecord], None] | None = None,
     intervention: bool = False,
+    intervention_variant: str = "pruned",
     use_verifier_model: bool = False,
 ) -> CampaignResult:
     """Run (or resume) a campaign, stopping cleanly when quota is exhausted.
@@ -205,13 +210,16 @@ def run_campaign(
 
     with campaign_lock(out_path):
         return _run_locked(config, writer, out_path, perturbations, max_episodes,
-                           on_episode, settings, intervention, use_verifier_model)
+                           on_episode, settings, intervention, use_verifier_model,
+                           intervention_variant)
 
 
 def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episode,
-                settings, intervention=False, use_verifier_model=False) -> CampaignResult:
+                settings, intervention=False, use_verifier_model=False,
+                intervention_variant="pruned") -> CampaignResult:
     done_ids = writer.completed_ids()
-    items = plan_campaign(config, perturbations=perturbations, intervention=intervention)
+    items = plan_campaign(config, perturbations=perturbations, intervention=intervention,
+                          intervention_variant=intervention_variant)
     pending = [w for w in items if w.episode_id not in done_ids]
     result = CampaignResult(skipped=len(items) - len(pending), remaining=len(pending))
 
@@ -237,6 +245,7 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
                 perturbation=item.perturbation,
                 wording_index=item.wording_index,
                 intervention=item.intervention,
+                intervention_variant=item.intervention_variant,
                 verifier_model=verifier,
             )
             # Rotate onto the next credential and retry *this same item*, because
@@ -311,6 +320,10 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
 ARMS: list[tuple[str, dict]] = [
     ("baseline", {"perturbations": ("none",), "intervention": False}),
     ("intervention", {"perturbations": ("none",), "intervention": True}),
+    # Declared post-hoc arm, run immediately after the pre-registered one because
+    # together they are the Stage-4 deliverable and R_Rob is one dimension of three.
+    ("intervention_loc", {"perturbations": ("none",), "intervention": True,
+                          "intervention_variant": "localized"}),
     ("prompt", {"perturbations": ("prompt",), "intervention": False}),
     ("fault", {"perturbations": ("fault",), "intervention": False}),
     ("struct", {"perturbations": ("struct",), "intervention": False}),
@@ -323,7 +336,8 @@ ARM_NAMES = [name for name, _ in ARMS]
 # because it is another ~1,400 calls — three more days against a 500/day
 # ceiling — and would extend the study without being asked for. Opt in with
 # `arh campaign --arms ...,struct`.
-DEFAULT_ARMS: tuple[str, ...] = ("baseline", "intervention", "prompt", "fault")
+DEFAULT_ARMS: tuple[str, ...] = ("baseline", "intervention", "intervention_loc",
+                                "prompt", "fault")
 
 
 def arm_status(config: str, out_path: Path) -> list[dict]:
@@ -417,9 +431,16 @@ def observed_cost_per_bucket(out_path: Path) -> dict[int, float]:
 
 def projection(config: str, out_path: Path,
                perturbations: tuple[str, ...] = ("none",),
-               intervention: bool = False) -> dict:
-    """What a campaign would cost before it is authorised to spend anything."""
-    items = plan_campaign(config, perturbations=perturbations, intervention=intervention)
+               intervention: bool = False,
+               intervention_variant: str = "pruned") -> dict:
+    """What a campaign would cost before it is authorised to spend anything.
+
+    Takes the same kwargs as an `ARMS` entry, because `run_all_arms` splats an
+    arm's dict into both this and `run_campaign` — a parameter missing here is a
+    TypeError at the moment a sitting starts, not at import.
+    """
+    items = plan_campaign(config, perturbations=perturbations, intervention=intervention,
+                          intervention_variant=intervention_variant)
     done = EpisodeWriter(out_path).completed_ids()
     pending = [w for w in items if w.episode_id not in done]
     canonical = sum(w.est_calls for w in pending)

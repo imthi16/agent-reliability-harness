@@ -295,6 +295,24 @@ So: **no billing required, no scope cut required, ~12 unattended sittings.** Bui
 
 Found while testing: the multi-arm tests needed a stub that builds ids via the real `episode_id`. The existing `_StubEpisode` hardcodes the `|base` suffix, which gives the intervention arm the *same* ids as the control arm — the resume logic would then treat the treated arm as already complete and run nothing at all, silently.
 
+## Two accelerators, both authorised (2026-07-30)
+
+**Key rotation.** `arh/agent/keys.py` reads `GOOGLE_API_KEY`, `_2`, `_3`… and rotates on a `per_day` 429 (only that scope — pacing is a property of this process and shared by every key, so rotating on a per-minute 429 would burn the whole list against a fault none of them escapes). Its stated invariant is that a key value never reaches output: callers get one via `current()`, everything user-facing uses `label()` ("key 2 of 2"), and `__repr__` is overridden so a traceback cannot dump the list. Verified: `arh campaign --dry-run` output contains no `AQ.Ab8` substring, and `.env` is gitignored at `0600`.
+
+Three failure modes are pinned because each would look like success: duplicate key values are collapsed (two vars holding one key would report a rotation onto the pool that just 429'd, logging identically to finding a fresh one); rotation retries the **same** work item (the quota-failed episode is discarded and never written, so advancing to the next item would leave a hole only the following sitting discovers, with `pass^k` computed over unequal run counts); and `make_model` now passes the key explicitly, because the SDK's implicit `os.environ` read would keep using the key captured at import and a rotation would silently do nothing.
+
+**Declared post-hoc intervention arm.** `intervention_loc` — see EXPERIMENT.md §5b, written after the read-out and marked as such. It changes exactly one thing: the retry hint quotes back the arguments the agent passed. Pruning still happens in both arms, pinned by a test, because an arm that also stopped pruning would be a different experiment with the self-conditioning control removed.
+
+Wiring worth noting, since two of these would have been silent:
+
+- **`episode_id` for the pre-registered arm stays `|iv`.** 22 episodes are on disk; a renamed suffix would make every one look pending and re-spend ~1100 calls to reproduce data we already have. `"pruned"` is the default everywhere for the same reason — old records with no `intervention_variant` field load into the right arm with no migration. Verified: the dry-run still reports `intervention 22/48` and `intervention_loc 0/48`.
+- **`compare_arms` now filters by variant.** It selected on `r.intervention` alone, which would have pooled a 0/16 arm with the arm built to fix it and reported a middling effect belonging to neither mechanism, with nothing in the output disclosing the mix. `metrics.json` keeps `intervention` as the pre-registered comparison and adds `intervention_by_variant`; both carry `variant` and `preregistered` so a table lifted out of context cannot be mistaken for the other arm.
+- **`projection()` had to take the same kwargs as an `ARMS` entry.** `run_all_arms` splats an arm's dict into both it and `run_campaign`, so a missing parameter is a `TypeError` at the moment a sitting starts — not at import, and not in any test that does not run the new arm.
+
+Three multi-arm tests hardcoded "4 arms"; they now derive from `len(DEFAULT_ARMS)`, and the stub records the variant, because both intervention arms are `("none", True)` and a variant-blind stub collapses them while still passing.
+
+`uv run pytest -q` → **256 passed**. Remaining: 172 episodes / ~6520 calls, ~$5.08 notional against the $10 cap.
+
 ## Phase 5 first real data: the intervention backfires on `pipeline`, and why (2026-07-30)
 
 The intervention arm ran for the first time (22 episodes). **Every `pipeline` task failed: 0/16**, all `verifier_exhausted`, all at exactly 4 actions with `n_rollbacks=2`, across b05/b10/b20/b40. The same tasks pass in the baseline arm. This is a result, not a crash, and the mechanism is now pinned to byte level.

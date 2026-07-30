@@ -75,10 +75,20 @@ def cost_usd(model: str, input_tokens: int, output_tokens: int) -> float | None:
 
 
 def episode_id(task: Task, k_index: int, temperature: float,
-               perturbation: str, intervention: bool) -> str:
-    """Deterministic id, so a resumed campaign can skip completed work."""
-    return (f"{task.task_id}|k{k_index}|t{temperature}|{perturbation}"
-            f"|{'iv' if intervention else 'base'}")
+               perturbation: str, intervention: bool,
+               intervention_variant: str = "pruned") -> str:
+    """Deterministic id, so a resumed campaign can skip completed work.
+
+    The pre-registered intervention keeps the bare `iv` suffix it has always had.
+    That is load-bearing, not cosmetic: 22 `|iv` episodes are already on disk, and
+    renaming the suffix would make every one of them look pending and re-spend
+    ~1100 calls to reproduce data we have. Only the post-hoc variant adds a tag.
+    """
+    if intervention:
+        arm = "iv" if intervention_variant == "pruned" else f"iv{intervention_variant[:3]}"
+    else:
+        arm = "base"
+    return f"{task.task_id}|k{k_index}|t{temperature}|{perturbation}|{arm}"
 
 
 def episode_budget_s(max_steps: int) -> float:
@@ -105,6 +115,7 @@ def run_episode(
     perturbation: str = "none",
     wording_index: int = 0,
     intervention: bool = False,
+    intervention_variant: str = "pruned",
     obs_format: str | None = None,
     elicit_confidence: bool = True,
     verifier_model: Any | None = None,
@@ -142,7 +153,8 @@ def run_episode(
     recorder = StepRecorder()
     max_steps = int(MAX_STEP_FACTOR * task.bucket)
 
-    eid = episode_id(task, k_index, temperature, perturbation, intervention)
+    eid = episode_id(task, k_index, temperature, perturbation, intervention,
+                     intervention_variant)
     policy = None
     checkpointer = None
     if intervention:
@@ -155,7 +167,8 @@ def run_episode(
             model=verifier_model, use_model=verifier_model is not None,
         )
         checkpointer = EpisodeCheckpointer(eid, checkpoint_db)
-        policy = RollbackPolicy(env, verifier, checkpointer)
+        policy = RollbackPolicy(env, verifier, checkpointer,
+                                variant=intervention_variant)
 
     deadline = Deadline(episode_budget_s(max_steps))
     graph = build_agent(
@@ -186,7 +199,8 @@ def run_episode(
     sha = git_sha()
     trace_kwargs = dict(
         config=settings.arh_config, temperature=temperature, perturbation=perturbation,
-        intervention=intervention, git_sha=sha, task_id=task.task_id, bucket=task.bucket,
+        intervention=intervention, intervention_variant=intervention_variant,
+        git_sha=sha, task_id=task.task_id, bucket=task.bucket,
         seed=seed, k_index=k_index,
         metadata={"agent_model": agent_model, "thinking_level": THINKING_LEVEL},
     )
@@ -275,6 +289,7 @@ def run_episode(
         perturbation=perturbation,
         wording_index=wording_index,
         intervention=intervention,
+        intervention_variant=intervention_variant,
         provider=settings.arh_provider,
         agent_model=agent_model,
         thinking_level=THINKING_LEVEL,
