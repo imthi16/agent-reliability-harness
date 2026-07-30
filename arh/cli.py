@@ -74,7 +74,8 @@ def _cmd_run(args) -> int:
     _print_discards(result)
     if result.stopped_on_quota:
         print(f"({result.remaining} episodes left.)")
-        return _print_quota_stop(result.quota_detail, result.quota_scope)
+        return _print_quota_stop(result.quota_detail, result.quota_scope,
+                                 result.key_rotations)
     if result.done:
         print("\ncampaign complete.")
     return 0
@@ -103,6 +104,16 @@ def _cmd_campaign(args) -> int:
     wanted = DEFAULT_ARMS if arms is None else arms
     rows = [r for r in arm_status(config, out_path) if r["arm"] in wanted]
     print(f"provider={settings.arh_provider} model={agent_model} config={config} out={out_path}")
+    # Whether rotation is armed has to be visible before the sitting, not inferred
+    # afterwards from whether it happened to fire. Counts and positions only.
+    from arh.agent.keys import get_rotator
+    n_keys = get_rotator(settings.arh_provider).n_keys
+    if n_keys > 1:
+        print(f"credentials: {n_keys} key pools configured — rotates on a per-day 429, "
+              f"so a sitting can spend ~{n_keys}x the daily cap")
+    elif n_keys == 1:
+        print("credentials: 1 key pool (set GOOGLE_API_KEY_2 to a key on a *different* "
+              "project to double the daily ceiling; a same-project key buys nothing)")
     print(f"\n{'arm':<14} {'done':>9} {'pending':>8} {'est calls':>10}")
     for r in rows:
         print(f"{r['arm']:<14} {r['episodes_done']:>4}/{r['episodes_total']:<4} "
@@ -159,6 +170,9 @@ def _cmd_campaign(args) -> int:
     print(f"completed {totals['completed']} episodes this sitting "
           f"({totals['succeeded']} passed), {totals['remaining']} remaining overall")
     print(f"model calls: {totals['calls_made']}")
+    if totals.get("key_rotations"):
+        print(f"key rotations: {totals['key_rotations']} "
+              f"(a drained per-day pool was swapped for the next key's)")
     if totals["discarded"]:
         print(f"\nWARNING: {totals['discarded']} episode(s) discarded as harness "
               f"failures, not scored. Investigate.", file=sys.stderr)
@@ -170,7 +184,8 @@ def _cmd_campaign(args) -> int:
         for line in totals["timeout_episodes"][:10]:
             print(f"  {line}", file=sys.stderr)
     if totals["stopped_on_quota"]:
-        return _print_quota_stop(totals.get("quota_detail"), totals.get("quota_scope"))
+        return _print_quota_stop(totals.get("quota_detail"), totals.get("quota_scope"),
+                                 totals.get("key_rotations", 0))
     if totals["stopped_on_budget"]:
         print(f"\nSTOPPED: notional cost reached the ARH_BUDGET_USD cap "
               f"(${get_settings().arh_budget_usd:.2f}) with {totals['remaining']} "
@@ -219,7 +234,7 @@ _QUOTA_LABELS = {
 }
 
 
-def _print_quota_stop(detail: str | None, scope: str | None) -> int:
+def _print_quota_stop(detail: str | None, scope: str | None, rotations: int = 0) -> int:
     """Report a quota stop with the 429 that caused it. Returns the exit code.
 
     Shared by every command that can stop on quota, because the interesting case is
@@ -229,6 +244,11 @@ def _print_quota_stop(detail: str | None, scope: str | None) -> int:
     """
     scope = scope or "unspecified"
     print(f"\nSTOPPED: {_QUOTA_LABELS[scope]}. No partial episode was recorded.")
+    if rotations:
+        # Otherwise a two-pool sitting and a one-pool sitting print the same thing,
+        # and "quota exhausted" would read as 500 spent when it was 1000.
+        print(f"  {rotations + 1} credential pool(s) drained this sitting "
+              f"(rotated {rotations}x).")
     if detail:
         print(f"  provider said: {detail[:600]}")
     if scope == "per_minute":
@@ -292,7 +312,8 @@ def _cmd_experiment(args) -> int:
             _print_discards(result)
             if result.stopped_on_quota:
                 print(f"({result.remaining} episodes left.)")
-                _print_quota_stop(result.quota_detail, result.quota_scope)
+                _print_quota_stop(result.quota_detail, result.quota_scope,
+                                  result.key_rotations)
 
     if not out_path.exists():
         print(f"no episodes at {out_path}", file=sys.stderr)

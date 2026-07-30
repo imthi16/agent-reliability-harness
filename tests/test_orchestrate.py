@@ -145,6 +145,107 @@ def test_per_minute_stop_is_distinguishable_from_the_daily_stop(tmp_path, patche
     )
 
 
+# ------------------------------------------------------------------ key rotation
+
+
+_PER_DAY = ("429 RESOURCE_EXHAUSTED quotaId: "
+            "'GenerateRequestsPerDayPerProjectPerModel-FreeTier' quotaValue: '500'")
+_PER_MINUTE = "429 RESOURCE_EXHAUSTED quotaId: 'GenerateRequestsPerMinute-FreeTier'"
+
+
+class _StubDrainedPool:
+    """Fails with a quota error while the rotator sits on an 'exhausted' key.
+
+    Models the real situation: key 1's per-day pool is gone, key 2's is fresh.
+    """
+
+    def __init__(self, detail, drained_indices=(0,)):
+        self.detail, self.drained = detail, set(drained_indices)
+        self.calls = 0
+        self.attempted_ids: list[str] = []
+
+    def __call__(self, task, model, **kw):
+        from arh.agent.keys import get_rotator
+        from arh.runner.record import EpisodeRecord
+        self.calls += 1
+        eid = (f"{task.task_id}|k{kw['k_index']}|t{kw['temperature']}"
+               f"|{kw['perturbation']}|base")
+        self.attempted_ids.append(eid)
+        drained = get_rotator("google")._i in self.drained
+        return EpisodeRecord(
+            episode_id=eid, task_id=task.task_id, domain=task.domain,
+            bucket=task.bucket, variant=task.variant, seed=task.seed,
+            k_index=kw["k_index"], temperature=kw["temperature"],
+            perturbation=kw["perturbation"], success=not drained, api_calls=3,
+            failure_mode="provider_error" if drained else None,
+            error_detail=self.detail if drained else None,
+        )
+
+
+@pytest.fixture
+def two_keys(monkeypatch):
+    from arh.agent import keys as keys_mod
+    keys_mod.reset_rotator()
+    monkeypatch.setenv("GOOGLE_API_KEY", "k1")
+    monkeypatch.setenv("GOOGLE_API_KEY_2", "k2")
+    for n in range(3, 9):
+        monkeypatch.delenv(f"GOOGLE_API_KEY_{n}", raising=False)
+    yield
+    keys_mod.reset_rotator()
+
+
+def test_per_day_quota_rotates_and_retries_the_same_episode(tmp_path, patched, two_keys):
+    """The rotated-past episode must be re-run, not skipped.
+
+    The quota-failed episode is discarded and never written, so `continue`-ing to
+    the next item would leave a hole in the dataset that only the next sitting
+    would discover — and pass^k would be computed over a task with fewer runs
+    than its siblings without anything saying so.
+    """
+    out = tmp_path / "episodes.jsonl"
+    stub = patched(_StubDrainedPool(_PER_DAY))
+
+    result = run_campaign("smoke", out, max_episodes=3)
+
+    assert result.key_rotations == 1
+    assert result.stopped_on_quota is False, "a fresh pool was available"
+    assert result.completed == 3
+    # The first item was attempted twice: once on the drained key, once after.
+    assert stub.attempted_ids[0] == stub.attempted_ids[1]
+    written = [r.episode_id for r in read_records(out)]
+    assert len(written) == len(set(written)) == 3, "no duplicate, no hole"
+
+
+def test_a_per_minute_429_does_not_burn_the_key_list(tmp_path, patched, two_keys):
+    """Pacing is a property of this process, not of the credential.
+
+    Every key shares the rate limiter, so rotating on a per-minute 429 would spend
+    the whole key list against a fault none of them can escape — and would then
+    report a genuine per-day stop with no keys left to try.
+    """
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubDrainedPool(_PER_MINUTE))
+
+    result = run_campaign("smoke", out)
+
+    assert result.key_rotations == 0
+    assert result.stopped_on_quota is True
+    assert result.quota_scope == "per_minute"
+
+
+def test_rotation_stops_cleanly_once_every_pool_is_drained(tmp_path, patched, two_keys):
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubDrainedPool(_PER_DAY, drained_indices=(0, 1)))
+
+    result = run_campaign("smoke", out)
+
+    assert result.key_rotations == 1, "tried the second key exactly once"
+    assert result.stopped_on_quota is True
+    assert result.quota_scope == "per_day"
+    assert result.completed == 0
+    assert read_records(out) == [] if out.exists() else True
+
+
 # ------------------------------------------------------------------ execution
 
 

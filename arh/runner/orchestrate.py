@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
 
+from arh.agent.keys import get_rotator
 from arh.agent.models import make_model
 from arh.config import OBSERVED_CALL_MULTIPLIER, PLANS, get_settings
 from arh.runner.episode import episode_id, run_episode
@@ -162,6 +163,9 @@ class CampaignResult:
     # per-minute pacing fault is indistinguishable from the routine daily stop.
     quota_detail: str | None = None
     quota_scope: str | None = None
+    # Times a drained per-day pool was swapped for another key's. Reported so a
+    # sitting that ran on two pools is distinguishable from one that got lucky.
+    key_rotations: int = 0
     remaining: int = 0
     # Harness-caused episodes that were dropped rather than scored. Counted and
     # surfaced because a silent discard is how a systematic defect hides: a bug
@@ -221,17 +225,38 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
     # limiter, and its calls come out of the same provider quota as the agent's.
     verifier = make_model(0.0, role="verifier") if (intervention and use_verifier_model) else None
 
+    rotator = get_rotator(settings.arh_provider)
+
     for item in pending[:max_episodes] if max_episodes else pending:
-        record = run_episode(
-            item.task,
-            make_model(item.temperature),
-            k_index=item.k_index,
-            temperature=item.temperature,
-            perturbation=item.perturbation,
-            wording_index=item.wording_index,
-            intervention=item.intervention,
-            verifier_model=verifier,
-        )
+        while True:
+            record = run_episode(
+                item.task,
+                make_model(item.temperature),
+                k_index=item.k_index,
+                temperature=item.temperature,
+                perturbation=item.perturbation,
+                wording_index=item.wording_index,
+                intervention=item.intervention,
+                verifier_model=verifier,
+            )
+            # Rotate onto the next credential and retry *this same item*, because
+            # the quota-failed episode was discarded and never written. `continue`
+            # would skip it, leaving a hole the next sitting has to find.
+            #
+            # Only for per_day: a per-minute 429 is this process pacing itself too
+            # fast, which every key shares, so rotating would burn the whole key
+            # list against a fault that no key can escape.
+            if (record.failure_mode == "provider_error"
+                    and is_quota_error(record.error_detail)
+                    and quota_scope(record.error_detail) == "per_day"
+                    and rotator.advance()):
+                result.key_rotations = rotator.n_rotations
+                # Rebuilt because it captured the previous key at construction; the
+                # agent model is rebuilt per episode already.
+                if verifier is not None:
+                    verifier = make_model(0.0, role="verifier")
+                continue
+            break
 
         if record.failure_mode == "provider_error":
             if is_quota_error(record.error_detail):
@@ -330,7 +355,7 @@ def run_all_arms(
     totals = {"completed": 0, "succeeded": 0, "calls_made": 0, "discarded": 0,
               "timeouts": 0, "timeout_episodes": [], "remaining": 0,
               "stopped_on_quota": False, "stopped_on_budget": False, "arms": {},
-              "quota_detail": None, "quota_scope": None}
+              "quota_detail": None, "quota_scope": None, "key_rotations": 0}
 
     for name, kw in selected:
         pending = projection(config, out_path, **kw)["episodes_pending"]
@@ -346,6 +371,7 @@ def run_all_arms(
         totals["discarded"] += result.discarded
         totals["timeouts"] += result.timeouts
         totals["timeout_episodes"] += result.timeout_episodes
+        totals["key_rotations"] = max(totals["key_rotations"], result.key_rotations)
         totals["stopped_on_budget"] = totals["stopped_on_budget"] or result.stopped_on_budget
         totals["arms"][name] = {"skipped": False, "completed": result.completed,
                                 "remaining": result.remaining,

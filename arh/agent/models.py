@@ -11,6 +11,7 @@ from typing import Any
 
 from langchain_core.rate_limiters import InMemoryRateLimiter
 
+from arh.agent.keys import get_rotator
 from arh.config import (
     MAX_PROVIDER_RETRIES,
     REQUEST_TIMEOUT_S,
@@ -39,6 +40,14 @@ def make_model(temperature: float, *, role: str = "agent") -> Any:
     agent_model, verifier_model = settings.models()
     model_name = agent_model if role == "agent" else verifier_model
 
+    # Passed explicitly rather than left to the SDK's implicit os.environ read, so
+    # that rotating onto a second key takes effect on the next `make_model` call.
+    # An implicit read would keep using whatever was in the environment at import.
+    # None means no credential was configured; the kwarg is then omitted entirely
+    # so behaviour matches the pre-rotation code path (the SDK raises its own auth
+    # error at call time, and every offline path keeps working).
+    key = get_rotator(settings.arh_provider).current()
+
     if settings.arh_provider == "google":
         from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -53,6 +62,9 @@ def make_model(temperature: float, *, role: str = "agent") -> Any:
         return ChatGoogleGenerativeAI(
             model=model_name,
             temperature=temperature,
+            # Each provider names this differently; both accept the value the
+            # rotator holds. Omitted when None — see the note above.
+            **({} if key is None else {"google_api_key": key}),
             thinking_level=THINKING_LEVEL,
             rate_limiter=_RATE_LIMITER,
             max_retries=MAX_PROVIDER_RETRIES,
@@ -69,6 +81,7 @@ def make_model(temperature: float, *, role: str = "agent") -> Any:
         return ChatAnthropic(
             model=model_name,
             temperature=temperature,
+            **({} if key is None else {"api_key": key}),
             max_tokens=4096,
             rate_limiter=_RATE_LIMITER,
             max_retries=MAX_PROVIDER_RETRIES,
