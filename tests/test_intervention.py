@@ -375,6 +375,31 @@ def test_permanently_broken_step_ends_as_verifier_exhausted(suite):
     assert rec.n_verified_steps == 0
 
 
+def test_an_exhausted_episode_records_why_not_just_that_it_happened(suite):
+    """`verifier_exhausted` must state its cause on the record.
+
+    The first 16 real intervention episodes (every pipeline task, 0/16) carried
+    `n_rollbacks=2` and `error_detail=None`, so the arm's dominant failure was
+    uninterpretable from the dataset — diagnosing it meant re-reading `steps` by
+    hand. `RollbackPolicy.stats` had held the reasons all along; nothing persisted
+    them. This is the harness's *own* failure mode, so an unexplained one is the
+    least acceptable kind, and the arm costs ~1800 calls to produce.
+    """
+    task = suite["pipeline-b05-t1"]
+    doomed = [{"tool": "load_dataset", "args": {"source": "no_such_q9", "dest": "x"}}]
+    rec = run_episode(task, ReplayModel(doomed + task.solution, max_retries=99),
+                      intervention=True)
+
+    assert rec.exhausted_at_step == 1
+    # One per rollback, plus the decisive rejection that was never retried.
+    assert len(rec.rollback_reasons) == rec.n_rollbacks + 1
+    assert rec.rollback_reasons[-1].startswith("step 1 [tool_error] EXHAUSTED:")
+    # The verifier's text, not merely the check name: 'tool_error' alone cannot
+    # separate a bad argument name from a legitimately failing sensible call.
+    assert "no_such_q9" in rec.rollback_reasons[-1], rec.rollback_reasons
+    assert rec.error_detail == rec.rollback_reasons[-1]
+
+
 def test_intervention_recovers_from_injected_faults(suite):
     """Under R_fault the rollback path actually fires and the episode survives."""
     task = suite["pipeline-b10-t1"]

@@ -228,6 +228,11 @@ def run_episode(
             # so an exhausted episode is usually also at the limit, and the
             # verifier is the more specific cause.
             failure_mode = "verifier_exhausted"
+            # `error_detail` was None on every exhausted episode, which is the one
+            # failure mode the harness itself causes and so the one that most needs
+            # a stated cause. Carry the decisive verdict.
+            if error_detail is None and policy.stats.rollback_reasons:
+                error_detail = policy.stats.rollback_reasons[-1]
         elif recorder.n_model_calls >= max_steps:
             failure_mode = "step_limit"
         elif not recorder.steps or all(s.tool is None for s in recorder.steps):
@@ -284,6 +289,8 @@ def run_episode(
         n_verifier_checks=stats.n_verifier_checks if stats else 0,
         n_verifier_model_calls=stats.n_verifier_model_calls if stats else 0,
         n_verified_steps=stats.n_verified_steps if stats else 0,
+        rollback_reasons=list(stats.rollback_reasons) if stats else [],
+        exhausted_at_step=stats.exhausted_at_step if stats else None,
         # Only populated when traces were actually sent. Stamping the (deterministic)
         # project name while tracing is off would point a reader at a project that
         # does not exist — worse than `null`.

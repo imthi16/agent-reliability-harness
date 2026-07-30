@@ -126,6 +126,14 @@ class EpisodeRecord(BaseModel):
     n_verifier_checks: int = 0
     n_verifier_model_calls: int = 0      # VERIFIER_MODEL calls: separately billed
     n_verified_steps: int = 0
+    # *Why* the intervention rejected each step, and where it gave up. Counts alone
+    # make a `verifier_exhausted` episode uninterpretable: the first 16 recorded
+    # (every pipeline task, 0/16) showed n_rollbacks=2 and nothing about the cause,
+    # and diagnosing them meant reading `steps` by hand. An arm costing ~1800 calls
+    # must not produce failures whose reason was computed and then dropped —
+    # `RollbackPolicy.stats` had both of these all along and neither was persisted.
+    rollback_reasons: list[str] = Field(default_factory=list)
+    exhausted_at_step: int | None = None
 
     # --- trajectory -----------------------------------------------------
     steps: list[StepRecord] = Field(default_factory=list)

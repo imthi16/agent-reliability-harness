@@ -143,11 +143,22 @@ class RollbackPolicy:
             # `verifier_exhausted` keeps it distinguishable from a wrong answer.
             self.exhausted = True
             self.stats.exhausted_at_step = step_no
+            # The verdict that ended the episode, recorded like the rollbacks but
+            # explicitly marked: this attempt was NOT rolled back and retried, so
+            # `len(rollback_reasons) == n_rollbacks + 1` on an exhausted episode.
+            # Without it the decisive rejection is the one reason not written down.
+            self.stats.rollback_reasons.append(
+                f"step {step_no} [{verdict.check}] EXHAUSTED: {verdict.reason}")
             return {}
 
         self.checkpointer.restore_into(self.env)
         self.stats.n_rollbacks += 1
-        self.stats.rollback_reasons.append(f"step {step_no} [{verdict.check}]")
+        # The reason text, not just the check name. `[tool_error]` alone cannot
+        # distinguish "the agent passed the wrong argument names three times" from
+        # "the agent chose a sensible tool that legitimately failed" — and those
+        # call for opposite conclusions about the intervention.
+        self.stats.rollback_reasons.append(
+            f"step {step_no} [{verdict.check}] {verdict.reason}")
 
         removals = _prune_last_exchange(messages)
         self.stats.n_messages_pruned += len(removals)

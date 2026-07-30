@@ -295,6 +295,44 @@ So: **no billing required, no scope cut required, ~12 unattended sittings.** Bui
 
 Found while testing: the multi-arm tests needed a stub that builds ids via the real `episode_id`. The existing `_StubEpisode` hardcodes the `|base` suffix, which gives the intervention arm the *same* ids as the control arm — the resume logic would then treat the treated arm as already complete and run nothing at all, silently.
 
+## Phase 5 first real data: the intervention backfires on `pipeline`, and why (2026-07-30)
+
+The intervention arm ran for the first time (22 episodes). **Every `pipeline` task failed: 0/16**, all `verifier_exhausted`, all at exactly 4 actions with `n_rollbacks=2`, across b05/b10/b20/b40. The same tasks pass in the baseline arm. This is a result, not a crash, and the mechanism is now pinned to byte level.
+
+**What happens.** The agent calls `filter_rows` with wrong argument names and gets back:
+
+```
+invalid arguments for 'filter_rows'; expected ['src', 'dest', 'column', 'op', 'value']
+```
+
+It then makes the *same call again*, twice, and the episode dies. Measured, not inferred — comparing `args_hash` across the three failed calls:
+
+```
+16/16 episodes retried a BYTE-IDENTICAL failing call every time   (at T=0.7)
+```
+
+Sixteen independent stochastic episodes reproducing an identical action three times is not the agent being unlucky. It is the agent having **no new information**.
+
+**Why the intervention causes it.** Step 3 of the design prunes the failed attempt from message history (2509.09677, anti-self-conditioning). The pruned `AIMessage` is the only record of *what arguments the agent actually passed*. The injected localization hint names the tool, the failure, and the expected arguments — but never what was supplied. So the agent is asked to "retry differently" against a diff it cannot see, and regenerates the same call.
+
+This is anti-self-conditioning applied to a class of error it was never motivated for. 2509.09677 is about *reasoning* errors, where re-reading your own wrong chain entrenches it. A **schema** error is the opposite: the past attempt is the only thing that identifies the fix. The baseline keeps it, sees its wrong names beside the expected list, and corrects.
+
+**A second, independent effect compounds it.** On the same pipeline tasks the baseline spends **4–10 failed tool calls** per episode and still passes (3/4 at b05). Exploratory tool errors are that agent's normal path to a correct call. The intervention treats the *first* such error as a step failure and allows 3 attempts total. Even with perfect information the budget is far below the observed cost of convergence — so `tool_error` gating and `MAX_RETRIES_PER_STEP=2` are jointly mis-scaled for this agent.
+
+**Not fixed, deliberately.** CLAUDE.md: *"Negative or null results are reportable results — do not tune until it wins."* Both effects are properties of the pre-registered design in EXPERIMENT.md, not implementation bugs — the code does what was registered. Changing the mechanism now would also invalidate the 22 intervention episodes already collected. The honest primary result is the pre-registered one.
+
+Worth noting this is a *better* finding than a win would have been: a mechanism-level account of why a literature-motivated intervention backfires, with byte-level evidence, rather than "+5 points of pass^K".
+
+**Open decision for a human** (recorded rather than taken): whether to add a *second, post-hoc* arm that includes the agent's own failed arguments in the localization hint — error localization per Tyen (2311.08516) without restoring the reasoning that 2509.09677 warns about. That is a defensible design correction, but it is post-hoc and must be reported as a declared deviation alongside the pre-registered arm, never as a replacement for it.
+
+### The exhausted episodes recorded that they failed but not why
+
+Diagnosing the above required re-reading `steps` by hand, because `RollbackPolicy.stats` computed `rollback_reasons` and `exhausted_at_step` and **neither was ever persisted**. Every exhausted episode carried `error_detail: None` — the harness's own failure mode was the one with no stated cause, on an arm costing ~1800 calls.
+
+Fixed: both fields are on `EpisodeRecord`, `rollback_reasons` now carries the verifier's reason text rather than just the check name (`[tool_error]` alone cannot separate "wrong argument name three times" from "a sensible call that legitimately failed" — opposite conclusions about the intervention), and the decisive rejection is recorded too, marked `EXHAUSTED:`, so `len(rollback_reasons) == n_rollbacks + 1` there. `error_detail` carries it. Pinned by a test; the 22 episodes already on disk keep their empty fields, and re-running them is unnecessary since `steps` still holds the evidence.
+
+`uv run pytest -q` → **239 passed**.
+
 ## A second key on a *different project* does move the ceiling (2026-07-30)
 
 A replacement `GOOGLE_API_KEY` was supplied. The same thing was tried on 2026-07-29 and yielded 0 episodes, so the prior on this was low — but this key behaves differently, and the difference is the *project*, not the key.
