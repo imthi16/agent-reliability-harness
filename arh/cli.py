@@ -73,10 +73,8 @@ def _cmd_run(args) -> int:
     print(f"model calls: {result.calls_made}")
     _print_discards(result)
     if result.stopped_on_quota:
-        print("\nSTOPPED: provider quota exhausted. No partial episode was recorded.")
-        print(f"Resume with the same command when quota resets — "
-              f"{result.remaining} episodes left.")
-        return 3
+        print(f"({result.remaining} episodes left.)")
+        return _print_quota_stop(result.quota_detail, result.quota_scope)
     if result.done:
         print("\ncampaign complete.")
     return 0
@@ -172,9 +170,7 @@ def _cmd_campaign(args) -> int:
         for line in totals["timeout_episodes"][:10]:
             print(f"  {line}", file=sys.stderr)
     if totals["stopped_on_quota"]:
-        print("\nSTOPPED: daily provider quota exhausted. No partial episode was recorded.")
-        print("Re-run this same command later; it re-spends nothing.")
-        return 3
+        return _print_quota_stop(totals.get("quota_detail"), totals.get("quota_scope"))
     if totals["stopped_on_budget"]:
         print(f"\nSTOPPED: notional cost reached the ARH_BUDGET_USD cap "
               f"(${get_settings().arh_budget_usd:.2f}) with {totals['remaining']} "
@@ -212,6 +208,36 @@ def _print_discards(result) -> None:
           f"not scored. Investigate before trusting this arm:", file=sys.stderr)
     for reason in result.discard_reasons[:10]:
         print(f"  {reason}", file=sys.stderr)
+
+
+# Which pool the 429 named, phrased so the log never claims more than the provider
+# said. See orchestrate.quota_scope for why "unspecified" is a legitimate answer.
+_QUOTA_LABELS = {
+    "per_day": "daily provider quota exhausted",
+    "per_minute": "PER-MINUTE rate limit hit, not the daily pool",
+    "unspecified": "provider quota exhausted (pool unspecified by the 429)",
+}
+
+
+def _print_quota_stop(detail: str | None, scope: str | None) -> int:
+    """Report a quota stop with the 429 that caused it. Returns the exit code.
+
+    Shared by every command that can stop on quota, because the interesting case is
+    the one a single-arm run is *most* likely to hit: a per-minute stop reads exactly
+    like the routine daily one, and reporting it as "resume tomorrow" would send the
+    operator away for 24h from a fault that a config change fixes in a minute.
+    """
+    scope = scope or "unspecified"
+    print(f"\nSTOPPED: {_QUOTA_LABELS[scope]}. No partial episode was recorded.")
+    if detail:
+        print(f"  provider said: {detail[:600]}")
+    if scope == "per_minute":
+        print("  This is NOT the daily reset. REQUESTS_PER_SECOND in config.py is too "
+              "high for the observed per-minute ceiling, and re-running will stop the "
+              "same way with the day's pool still unspent.", file=sys.stderr)
+        return 6
+    print("Re-run this same command later; it re-spends nothing.")
+    return 3
 
 
 def _cmd_experiment(args) -> int:
@@ -265,9 +291,8 @@ def _cmd_experiment(args) -> int:
                   f"({result.succeeded} passed), {result.remaining} remaining")
             _print_discards(result)
             if result.stopped_on_quota:
-                print("\nSTOPPED: provider quota exhausted. No partial episode was recorded.")
-                print(f"Resume with the same command when quota resets — "
-                      f"{result.remaining} episodes left.")
+                print(f"({result.remaining} episodes left.)")
+                _print_quota_stop(result.quota_detail, result.quota_scope)
 
     if not out_path.exists():
         print(f"no episodes at {out_path}", file=sys.stderr)

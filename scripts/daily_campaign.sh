@@ -51,8 +51,16 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
   case "$status" in
     0) echo "--- all selected arms complete" ;;
-    3) echo "--- stopped on daily quota; resuming next run" ;;
+    3) echo "--- stopped on quota; resuming next run (the campaign logged which pool" \
+            "and the 429 that said so — do not infer 'daily' from this line alone)" ;;
     4) echo "--- another sitting holds the lock; nothing to do this run" ;;
+    # A per-minute stop is not the daily reset, so "resume next run" is wrong advice:
+    # the pool is still full and the next probe reproduces the same stop. Four hours
+    # of that reads as ordinary quota-bound progress in the log while the day's 500
+    # goes unspent, which is why this gets its own status rather than folding into 3.
+    6) echo "--- PACING FAULT: hit the per-minute rate limit, not the daily pool." \
+            "The day's quota is likely still available. Lower REQUESTS_PER_SECOND" \
+            "in arh/config.py; re-running unchanged will stop the same way." ;;
     124|130) echo "--- HUNG: killed by the 3h cap — investigate, this should not happen" ;;
     *) echo "--- campaign exited $status (not a quota stop) — investigate" ;;
   esac

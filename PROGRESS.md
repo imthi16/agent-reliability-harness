@@ -293,6 +293,31 @@ So: **no billing required, no scope cut required, ~12 unattended sittings.** Bui
 
 Found while testing: the multi-arm tests needed a stub that builds ids via the real `episode_id`. The existing `_StubEpisode` hardcodes the `|base` suffix, which gives the intervention arm the *same* ids as the control arm — the resume logic would then treat the treated arm as already complete and run nothing at all, silently.
 
+### The quota stop logged a conclusion and threw away its evidence (2026-07-30)
+
+The schedule is now working — the 07:06 UTC sitting collected episodes against a fresh pool, confirming the 4-hourly probe design above. Checking *why* the preceding four sittings collected nothing exposed that the harness could not actually answer the question.
+
+`is_quota_error` matches `("RESOURCE_EXHAUSTED", "429", "quota", "rate limit")`, which the per-**day** and per-**minute** 429s satisfy identically. The campaign then discarded the failing episode *including its error text* and printed `STOPPED: daily provider quota exhausted`. So the word "daily" was an assumption in every log line, never an observation — and the two pools have opposite remedies:
+
+| | means | fix |
+|---|---|---|
+| per-day (500) | the routine path the schedule is built on | wait for the Pacific-midnight reset |
+| per-minute (20) | `REQUESTS_PER_SECOND` too high, `MAX_PROVIDER_RETRIES` burned through | lower the pacing; the day's 500 is still unspent |
+
+A pacing fault would therefore have printed the routine daily message, exited 3, and been filed by the wrapper as "resuming next run" — every four hours, indefinitely, while the day's quota went unspent. That is the *same silent-no-progress shape* as the timezone bug below, arising the same way: a conclusion recorded without the evidence behind it.
+
+**This confusion has already happened once in this project, to a human.** The parent section records it: the Phase-2 note reading `limit: 20` as a daily cap was the per-minute ceiling. The matcher inherited exactly that ambiguity.
+
+Fixed by `quota_scope(detail) -> "per_day" | "per_minute" | "unspecified"` and by keeping the 429 verbatim on `CampaignResult.quota_detail`. Three deliberate choices:
+
+- **`"unspecified"` is a real answer, not a fallback bug.** The observed per-minute error names `generate_content_free_tier_requests` with no interval in the id at all. The campaign then reports the raw provider text and stays exit 3, rather than asserting a 24h wait the provider never mentioned. Defaulting to `per_day` would have rebuilt the original defect behind a more confident interface.
+- **`per_day` is matched before `per_minute`.** The live daily id is `GenerateRequestsPerDayPerProjectPerModel-FreeTier`; a substring scan is only safe today because that string happens to lack "PerMinute". A test pins the precedence so adding a marker later cannot flip the classification of the one quota the whole schedule depends on.
+- **A per-minute stop gets its own exit code (6)**, not a louder exit 3, so the cron wrapper stops giving the wrong advice. "Resume next run" is actively misleading there: the next probe reproduces the stop.
+
+The three quota-stop print sites (`arh run`, `arh campaign`, `arh experiment`) collapsed onto one `_print_quota_stop` helper — the single-arm commands are the *most* likely to hit a per-minute stop and had the least informative message.
+
+`uv run pytest -q` → **238 passed** (6 new: the classifier against verbatim live-429 shapes, the precedence pin, and two campaign-level tests asserting the 429 survives the episode that was correctly discarded).
+
 ### The schedule would have made zero progress, forever (2026-07-29)
 
 Caught by checking the timezone arithmetic instead of assuming the daily entry was fine.

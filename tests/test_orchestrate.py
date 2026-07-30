@@ -11,6 +11,7 @@ import pytest
 from arh.config import PLANS, get_settings
 from arh.runner.orchestrate import (
     is_quota_error,
+    quota_scope,
     plan_campaign,
     projection,
     run_campaign,
@@ -64,6 +65,84 @@ def test_quota_errors_are_recognised(detail):
 ])
 def test_non_quota_failures_are_not_mistaken_for_quota(detail):
     assert is_quota_error(detail) is False
+
+
+# The two pools have opposite remedies (wait 24h vs lower REQUESTS_PER_SECOND) and
+# identical error classes, so the campaign must not report one as the other.
+
+
+def test_daily_quota_id_is_classified_per_day():
+    # Verbatim shape of the live 429 for gemini-3.1-flash-lite, 2026-07-29.
+    detail = ("ChatGoogleGenerativeAIError: 429 RESOURCE_EXHAUSTED. violations: "
+              "[{quotaMetric: 'generativelanguage.googleapis.com/generate_requests', "
+              "quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier', "
+              "quotaValue: '500'}] retryDelay: '6s'")
+    assert quota_scope(detail) == "per_day"
+
+
+def test_per_day_wins_over_a_substring_that_also_looks_per_minute():
+    """`...PerDayPerProjectPerModel...` must not be read as a per-minute quota.
+
+    Ordering, not cleverness: a naive scan for 'perminute' over a string containing
+    'PerDayPerProjectPerModel' is safe today only because that id has no 'PerMinute'
+    in it. Pinning the precedence keeps a future marker addition from flipping the
+    classification of the one quota the whole schedule is built around.
+    """
+    detail = "429 quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' PerMinute"
+    assert quota_scope(detail) == "per_day"
+
+
+def test_per_minute_quota_is_classified_per_minute():
+    detail = ("ChatGoogleGenerativeAIError: 429 RESOURCE_EXHAUSTED. quotaId: "
+              "'GenerateRequestsPerMinutePerProjectPerModel-FreeTier', quotaValue: '20'")
+    assert quota_scope(detail) == "per_minute"
+
+
+def test_a_429_naming_no_interval_is_reported_as_unspecified_not_guessed():
+    """The observed per-minute error names no interval at all.
+
+    'unspecified' is the honest answer and the campaign prints the raw text instead;
+    silently defaulting to 'per_day' would assert a 24h wait the provider never said.
+    """
+    detail = ("ChatGoogleGenerativeAIError: 429 RESOURCE_EXHAUSTED. "
+              "generate_content_free_tier_requests, limit: 20")
+    assert quota_scope(detail) == "unspecified"
+
+
+def test_quota_stop_keeps_the_429_that_justified_it(tmp_path, patched):
+    """A stop must carry its evidence, not just its conclusion.
+
+    Before this, the error text was discarded with the episode, so every
+    'stopped on daily quota' line in the cron log was an assumption. A per-minute
+    pacing fault would have produced exactly that line, four hours apart, forever,
+    while the day's pool went unspent — the same shape of silent no-progress
+    failure PROGRESS.md records for the timezone bug.
+    """
+    out = tmp_path / "episodes.jsonl"
+    detail = ("429 RESOURCE_EXHAUSTED quotaId: "
+              "'GenerateRequestsPerDayPerProjectPerModel-FreeTier' quotaValue: '500'")
+    patched(_StubEpisode(fail_at=3, error_detail=detail))
+
+    result = run_campaign("smoke", out)
+
+    assert result.stopped_on_quota is True
+    assert result.quota_detail == detail, "the 429 must survive the discarded episode"
+    assert result.quota_scope == "per_day"
+
+
+def test_per_minute_stop_is_distinguishable_from_the_daily_stop(tmp_path, patched):
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubEpisode(
+        fail_at=2,
+        error_detail="429 RESOURCE_EXHAUSTED quotaId: 'GenerateRequestsPerMinute-FreeTier'"))
+
+    result = run_campaign("smoke", out)
+
+    assert result.stopped_on_quota is True
+    assert result.quota_scope == "per_minute", (
+        "reported as the daily pool, this sends the operator away for 24h from a "
+        "fault that a REQUESTS_PER_SECOND change fixes immediately"
+    )
 
 
 # ------------------------------------------------------------------ execution

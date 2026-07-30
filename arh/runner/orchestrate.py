@@ -42,6 +42,45 @@ def is_quota_error(detail: str | None) -> bool:
     return any(marker.lower() in lowered for marker in QUOTA_MARKERS)
 
 
+# A 429 does not say which pool ran out, and the two pools have opposite remedies.
+# Per-day means "come back after the midnight-Pacific reset" — the normal path, and
+# what the schedule is built around. Per-minute means the rate limiter is mis-tuned
+# and `MAX_PROVIDER_RETRIES` was burned through: the sitting stopped with the day's
+# 500 still largely unspent, and re-running would stop again the same way.
+#
+# `QUOTA_MARKERS` matches both identically, so every "stopped on daily quota" line
+# in the campaign log is an assumption rather than an observation. A mis-paced
+# campaign therefore looks exactly like a healthy quota-bound one — the same exit 3,
+# the same message — while collecting a fraction of what the day allowed. This repo
+# has already lost time to one automation that reported healthy and collected
+# nothing (see PROGRESS.md, the timezone entry); that failure was invisible for the
+# same reason, a conclusion logged without the evidence behind it.
+_SCOPE_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # Checked before per-minute: the observed daily quotaId is
+    # `GenerateRequestsPerDayPerProjectPerModel-FreeTier`, so a naive substring
+    # scan for "perminute" must not win on a string that already said "PerDay".
+    ("per_day", ("perday", "per_day", "requests_per_day", "-rpd")),
+    ("per_minute", ("perminute", "per_minute", "requests_per_minute", "-rpm")),
+)
+
+
+def quota_scope(detail: str | None) -> str:
+    """Which pool a 429 names: 'per_day', 'per_minute', or 'unspecified'.
+
+    'unspecified' is a real and expected answer, not a fallback bug: the observed
+    per-minute error names `generate_content_free_tier_requests` with no interval
+    in the id at all. Returning it honestly is the point — the caller then reports
+    the raw provider text instead of asserting a pool it cannot see.
+    """
+    if not detail:
+        return "unspecified"
+    lowered = detail.lower()
+    for scope, markers in _SCOPE_MARKERS:
+        if any(marker in lowered for marker in markers):
+            return scope
+    return "unspecified"
+
+
 class CampaignLocked(RuntimeError):
     """Another campaign already owns this output file."""
 
@@ -118,6 +157,11 @@ class CampaignResult:
     calls_made: int = 0
     cost_usd: float = 0.0
     stopped_on_quota: bool = False
+    # The 429 that ended the sitting, kept verbatim. Without it the log records a
+    # conclusion ("daily quota exhausted") whose evidence was thrown away, so a
+    # per-minute pacing fault is indistinguishable from the routine daily stop.
+    quota_detail: str | None = None
+    quota_scope: str | None = None
     remaining: int = 0
     # Harness-caused episodes that were dropped rather than scored. Counted and
     # surfaced because a silent discard is how a systematic defect hides: a bug
@@ -192,8 +236,11 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
         if record.failure_mode == "provider_error":
             if is_quota_error(record.error_detail):
                 # Not an agent outcome. Discard and stop — the dataset stays clean
-                # and the next run picks up exactly here.
+                # and the next run picks up exactly here. The error text is kept
+                # (not the episode) so the stop can be justified rather than assumed.
                 result.stopped_on_quota = True
+                result.quota_detail = record.error_detail
+                result.quota_scope = quota_scope(record.error_detail)
                 break
             # A non-quota provider error is still not the agent's fault; skip it
             # rather than scoring it, but keep going — and say so.
@@ -282,7 +329,8 @@ def run_all_arms(
     selected = [(n, kw) for n, kw in ARMS if n in wanted]
     totals = {"completed": 0, "succeeded": 0, "calls_made": 0, "discarded": 0,
               "timeouts": 0, "timeout_episodes": [], "remaining": 0,
-              "stopped_on_quota": False, "stopped_on_budget": False, "arms": {}}
+              "stopped_on_quota": False, "stopped_on_budget": False, "arms": {},
+              "quota_detail": None, "quota_scope": None}
 
     for name, kw in selected:
         pending = projection(config, out_path, **kw)["episodes_pending"]
@@ -306,7 +354,9 @@ def run_all_arms(
             on_arm(name, result)
         if result.stopped_on_quota:
             totals["stopped_on_quota"] = True
-            break       # the daily pool is gone; every later arm would 429 too
+            totals["quota_detail"] = result.quota_detail
+            totals["quota_scope"] = result.quota_scope
+            break       # the pool is gone; every later arm draws on the same one
         if result.stopped_on_budget:
             break       # the cap is campaign-wide, so later arms cannot proceed either
 
