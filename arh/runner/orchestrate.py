@@ -155,6 +155,23 @@ def plan_campaign(config: str, *, perturbations: tuple[str, ...] = ("none",),
 
 
 @dataclass
+class AttemptTally:
+    """Discarded attempts on one work item — count, wall clock, calls, causes.
+
+    Wall clock is the field that matters: an attempt discarded at a b40 deadline
+    costs ~33 minutes of a sitting's window and leaves no episode behind, so a
+    handful of them can consume a whole afternoon with the record showing only a
+    gap. `causes` keeps the provider's own text so the gap can be attributed to a
+    pool that drained rather than to a guess.
+    """
+
+    count: int = 0
+    wall_s: float = 0.0
+    calls: int = 0
+    causes: list[str] = field(default_factory=list)
+
+
+@dataclass
 class CampaignResult:
     completed: int = 0
     skipped: int = 0
@@ -177,6 +194,30 @@ class CampaignResult:
     # those from the dataset and improve every metric.
     discarded: int = 0
     discard_reasons: list[str] = field(default_factory=list)
+    # Attempts that produced no record at all: a quota-failed attempt retried
+    # after rotation, a non-quota provider error, and the attempt whose 429 ends
+    # the sitting. Distinct from `discarded`, which counts only the middle case —
+    # the episodes dropped while the campaign kept going.
+    #
+    # Tracked per work item, and in wall clock, because this is a sitting's
+    # invisible spend. On 2026-07-30 a sitting recorded nothing for 2h13m —
+    # roughly half its window — and the cause could not be established
+    # afterwards from anything on disk, because a discarded attempt is never
+    # written. A bare count would not have answered it either: the question is
+    # "where did the wall clock go?", and only per-item wall time answers that.
+    attempts: dict[str, AttemptTally] = field(default_factory=dict)
+
+    @property
+    def attempts_discarded(self) -> int:
+        return sum(t.count for t in self.attempts.values())
+
+    @property
+    def attempts_wall_s(self) -> float:
+        return sum(t.wall_s for t in self.attempts.values())
+
+    @property
+    def attempts_calls(self) -> int:
+        return sum(t.calls for t in self.attempts.values())
     # Timeouts ARE recorded as agent failures (per CLAUDE.md), but their cause is
     # ambiguous between a slow provider and a floundering agent, so they are
     # counted separately and reported instead of vanishing into pass^k.
@@ -188,6 +229,16 @@ class CampaignResult:
     @property
     def done(self) -> bool:
         return self.remaining == 0
+
+
+def _note_attempt(result: CampaignResult, episode_id: str,
+                  record: EpisodeRecord, cause: str) -> None:
+    """Record one attempt that produced no episode, against its work item."""
+    tally = result.attempts.setdefault(episode_id, AttemptTally())
+    tally.count += 1
+    tally.wall_s += record.wall_time_s
+    tally.calls += record.api_calls
+    tally.causes.append(cause)
 
 
 def run_campaign(
@@ -259,6 +310,11 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
                     and is_quota_error(record.error_detail)
                     and quota_scope(record.error_detail) == "per_day"
                     and rotator.advance()):
+                # Counted before the retry: this attempt spent wall clock and
+                # calls and will never be written, so without this it is exactly
+                # the invisible spend described on CampaignResult.attempts.
+                _note_attempt(result, item.episode_id, record,
+                              f"quota (per_day), rotated to {rotator.label()}")
                 result.key_rotations = rotator.n_rotations
                 # Rebuilt because it captured the previous key at construction; the
                 # agent model is rebuilt per episode already.
@@ -275,12 +331,15 @@ def _run_locked(config, writer, out_path, perturbations, max_episodes, on_episod
                 result.stopped_on_quota = True
                 result.quota_detail = record.error_detail
                 result.quota_scope = quota_scope(record.error_detail)
+                _note_attempt(result, item.episode_id, record,
+                              f"quota ({result.quota_scope}), ended the sitting")
                 break
             # A non-quota provider error is still not the agent's fault; skip it
             # rather than scoring it, but keep going — and say so.
             result.calls_made += record.api_calls
             result.discarded += 1
             result.discard_reasons.append(f"{item.episode_id}: {record.error_detail}")
+            _note_attempt(result, item.episode_id, record, "provider error (non-quota)")
             continue
 
         if record.failure_mode == "timeout":
@@ -369,7 +428,8 @@ def run_all_arms(
     totals = {"completed": 0, "succeeded": 0, "calls_made": 0, "discarded": 0,
               "timeouts": 0, "timeout_episodes": [], "remaining": 0,
               "stopped_on_quota": False, "stopped_on_budget": False, "arms": {},
-              "quota_detail": None, "quota_scope": None, "key_rotations": 0}
+              "quota_detail": None, "quota_scope": None, "key_rotations": 0,
+              "attempts": {}}
 
     for name, kw in selected:
         pending = projection(config, out_path, **kw)["episodes_pending"]
@@ -385,6 +445,14 @@ def run_all_arms(
         totals["discarded"] += result.discarded
         totals["timeouts"] += result.timeouts
         totals["timeout_episodes"] += result.timeout_episodes
+        # Merged rather than replaced: the same work item can be attempted in more
+        # than one arm, and a sitting's lost wall clock is the sum across arms.
+        for episode_id, tally in result.attempts.items():
+            into = totals["attempts"].setdefault(episode_id, AttemptTally())
+            into.count += tally.count
+            into.wall_s += tally.wall_s
+            into.calls += tally.calls
+            into.causes += tally.causes
         totals["key_rotations"] = max(totals["key_rotations"], result.key_rotations)
         totals["stopped_on_budget"] = totals["stopped_on_budget"] or result.stopped_on_budget
         totals["arms"][name] = {"skipped": False, "completed": result.completed,

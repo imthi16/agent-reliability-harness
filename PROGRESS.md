@@ -529,3 +529,32 @@ CLAUDE.md asks for a radar of the dimensions. A radar cannot carry this data hon
 Colour is chosen for the data's structure, not decoration: horizon buckets are **ordinal**, so they take a single-hue light→dark ramp (validated monotone in lightness) and the reader sees the ordering in the colour; distinct entities (observed vs fit, control vs intervention) take validated categorical slots. Every series is also directly labelled or legended, so identity never rests on colour alone.
 
 Also fixed while here: matplotlib stores a left-aligned title as a *separate artist* from the centre title, so `ax.set_title(ax.get_title(), loc="left")` silently blanks it — the two-line-subtitle layout now passes an explicit `title_pad` instead.
+
+## The invisible half of a sitting is now on the record (2026-07-31)
+
+Closes the actionable gap named in *What the stall cost, and what it did not* (2026-07-30): **a discarded attempt is never written, so a sitting could lose half its wall clock with nothing in the record naming the cause.** That is why the 2h13m stall could not be diagnosed after the fact — not because the evidence was hard to read, but because none was ever produced.
+
+`CampaignResult.attempts` is now a per-work-item tally (`AttemptTally`: count, wall clock, calls, and the provider's own cause text) covering all three paths that produce no episode: a quota-failed attempt retried after rotation, a non-quota provider error, and the attempt whose 429 ends the sitting. The end-of-sitting summary prints it.
+
+**Wall clock leads, and it is the point.** A count alone would not have answered the question — three discarded attempts is unremarkable on a 3-key setup, whereas three attempts costing 90 minutes is the whole stall. So the ledger reports minutes per work item and sorts by them, and a test pins the operator-facing line (`files-b40-t1|k2 ... 2h13m ... 187 calls`) rather than the internal counter, because a ledger nobody prints answers nothing.
+
+**Deliberately a ledger, not a warning.** A quota stop always discards exactly one attempt, so alarming on the presence of any discard would emit a WARNING every single sitting and train the reader to skip it — the same cry-wolf failure this file already records for the watchdog's `HUNG:` line. It prints on stdout as accounting; wall clock is what separates routine from pathological.
+
+Kept distinct from the existing `discarded` counter rather than folded into it. They answer different questions: `discarded` counts episodes dropped while the campaign *kept going* (a possible systematic defect, hence its WARNING), while `attempts` accounts for a sitting's total unrecorded spend including the routine stop. Merging them would have changed the meaning of an existing warning.
+
+The immediately previous sitting shows why this was worth doing before collecting more data. The 22:32Z probe logged:
+
+```
+completed 0 episodes this sitting (0 passed), 151 remaining overall
+model calls: 0
+key rotations: 2 (a drained per-day pool was swapped for the next key's)
+```
+
+Three pools drained, two rotations, and **`model calls: 0`** — three attempts happened and the summary's only trace of them is a rotation count. Under the new ledger the same sitting states how many attempts ran, on which work item, and what they cost.
+
+Two related accounting facts, recorded rather than silently fixed:
+
+- **`calls_made` still counts only calls from *recorded* episodes.** Calls spent on discarded attempts are real spend against the pool, and they now appear in the ledger, but they are deliberately not added to `calls_made` — that number feeds the per-episode projections, and mixing in calls with no episode attached would inflate the cost-per-episode basis. The consequence for the quota model: a day's true pool consumption is `calls_made + the ledger's calls`, which is what PROGRESS's "1475 ≈ 3 × 500" arithmetic should be read against. It only ever *understated* the ceiling, so yesterday's per-project conclusion is unaffected.
+- The ledger does not explain the 2026-07-30 stall retroactively. Nothing can; the attempts were never written. It makes the next one answerable in one line.
+
+`uv run pytest -q` → **260 passed** (4 new).

@@ -71,6 +71,7 @@ def _cmd_run(args) -> int:
     print(f"\ncompleted {result.completed} this run "
           f"({result.succeeded} passed), {result.remaining} remaining")
     print(f"model calls: {result.calls_made}")
+    _print_attempts(result.attempts)
     _print_discards(result)
     if result.stopped_on_quota:
         print(f"({result.remaining} episodes left.)")
@@ -170,6 +171,7 @@ def _cmd_campaign(args) -> int:
     print(f"completed {totals['completed']} episodes this sitting "
           f"({totals['succeeded']} passed), {totals['remaining']} remaining overall")
     print(f"model calls: {totals['calls_made']}")
+    _print_attempts(totals.get("attempts", {}))
     if totals.get("key_rotations"):
         print(f"key rotations: {totals['key_rotations']} "
               f"(a drained per-day pool was swapped for the next key's)")
@@ -223,6 +225,36 @@ def _print_discards(result) -> None:
           f"not scored. Investigate before trusting this arm:", file=sys.stderr)
     for reason in result.discard_reasons[:10]:
         print(f"  {reason}", file=sys.stderr)
+
+
+def _fmt_duration(seconds: float) -> str:
+    minutes = int(seconds // 60)
+    return f"{minutes // 60}h{minutes % 60:02d}m" if minutes >= 60 else f"{minutes}m{int(seconds % 60):02d}s"
+
+
+def _print_attempts(attempts: dict) -> None:
+    """The sitting's ledger of attempts that produced no episode.
+
+    Printed unconditionally when any exist, and as a ledger rather than a warning:
+    a quota stop always discards exactly one attempt, so alarming on the presence
+    of any would cry wolf every single sitting. Wall clock is what distinguishes
+    routine from pathological, so it leads — this exists because a sitting lost
+    2h13m with nothing on disk naming where it went.
+    """
+    if not attempts:
+        return
+    total = sum(t.count for t in attempts.values())
+    wall = sum(t.wall_s for t in attempts.values())
+    calls = sum(t.calls for t in attempts.values())
+    print(f"\nattempts that produced no episode: {total} across "
+          f"{len(attempts)} work item(s) — {_fmt_duration(wall)} of wall clock, "
+          f"{calls} model calls (not written, so invisible on disk)")
+    worst = sorted(attempts.items(), key=lambda kv: -kv[1].wall_s)
+    for episode_id, tally in worst[:5]:
+        print(f"  {episode_id:<28} x{tally.count} {_fmt_duration(tally.wall_s):>7} "
+              f"{tally.calls:>4} calls  {'; '.join(tally.causes[:3])}")
+    if len(worst) > 5:
+        print(f"  ... and {len(worst) - 5} more work item(s)")
 
 
 # Which pool the 429 named, phrased so the log never claims more than the provider
@@ -309,6 +341,7 @@ def _cmd_experiment(args) -> int:
             )
             print(f"\ncompleted {result.completed} this run "
                   f"({result.succeeded} passed), {result.remaining} remaining")
+            _print_attempts(result.attempts)
             _print_discards(result)
             if result.stopped_on_quota:
                 print(f"({result.remaining} episodes left.)")

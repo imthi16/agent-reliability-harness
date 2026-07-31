@@ -159,8 +159,9 @@ class _StubDrainedPool:
     Models the real situation: key 1's per-day pool is gone, key 2's is fresh.
     """
 
-    def __init__(self, detail, drained_indices=(0,)):
+    def __init__(self, detail, drained_indices=(0,), wall_s=0.0):
         self.detail, self.drained = detail, set(drained_indices)
+        self.wall_s = wall_s
         self.calls = 0
         self.attempted_ids: list[str] = []
 
@@ -179,6 +180,7 @@ class _StubDrainedPool:
             perturbation=kw["perturbation"], success=not drained, api_calls=3,
             failure_mode="provider_error" if drained else None,
             error_detail=self.detail if drained else None,
+            wall_time_s=self.wall_s,
         )
 
 
@@ -659,3 +661,92 @@ def test_projection_has_no_cost_basis_before_any_episode(tmp_path):
     proj = projection("smoke", tmp_path / "none.jsonl")
     assert proj["est_cost_usd"] is None
     assert proj["cost_so_far_usd"] == 0.0
+
+
+# --------------------------------------------- the ledger of invisible attempts
+
+
+@pytest.fixture
+def three_keys(monkeypatch):
+    from arh.agent import keys as keys_mod
+    keys_mod.reset_rotator()
+    for n, val in enumerate(("k1", "k2", "k3")):
+        monkeypatch.setenv("GOOGLE_API_KEY" if n == 0 else f"GOOGLE_API_KEY_{n + 1}", val)
+    for n in range(4, 9):
+        monkeypatch.delenv(f"GOOGLE_API_KEY_{n}", raising=False)
+    yield
+    keys_mod.reset_rotator()
+
+
+def test_a_rotated_past_attempt_is_counted_with_its_wall_clock(tmp_path, patched, two_keys):
+    """A quota-failed attempt spends wall clock and calls, then is never written.
+
+    Without this ledger the spend is invisible: the retry succeeds, the episode
+    that lands looks ordinary, and the minutes burned on the drained pool appear
+    nowhere. That is what made a 2h13m stall undiagnosable on 2026-07-30.
+    """
+    out = tmp_path / "episodes.jsonl"
+    stub = patched(_StubDrainedPool(_PER_DAY, wall_s=90.0))
+
+    result = run_campaign("smoke", out, max_episodes=3)
+
+    assert result.completed == 3, "the retried episodes still landed"
+    # Exactly one attempt was discarded, on the item that met the drained pool.
+    assert result.attempts_discarded == 1
+    assert list(result.attempts) == [stub.attempted_ids[0]]
+    tally = result.attempts[stub.attempted_ids[0]]
+    assert tally.count == 1
+    assert tally.wall_s == pytest.approx(90.0)
+    assert tally.calls == 3, "quota-failed calls were still spent against the pool"
+    assert "rotated to key 2 of 2" in tally.causes[0]
+
+
+def test_repeated_attempts_on_one_item_are_attributable_to_it(tmp_path, patched, three_keys):
+    """The shape of the 2026-07-30 stall: one work item eats the whole window.
+
+    Three drained pools means three attempts on the *same* item — rotate, retry,
+    rotate, retry, stop — each paying a full episode deadline and none written.
+    The sitting then shows a long gap with no episodes, and the ledger is the only
+    thing that can name where the time went.
+    """
+    out = tmp_path / "episodes.jsonl"
+    stub = patched(_StubDrainedPool(_PER_DAY, drained_indices=(0, 1, 2), wall_s=1800.0))
+
+    result = run_campaign("smoke", out)
+
+    assert result.completed == 0 and result.stopped_on_quota is True
+    assert result.key_rotations == 2
+    stalled = stub.attempted_ids[0]
+    assert list(result.attempts) == [stalled], "one item, named"
+    assert result.attempts[stalled].count == 3, "two rotations plus the final stop"
+    assert result.attempts_wall_s == pytest.approx(5400.0)
+    # The attempt whose 429 ends the sitting is in the ledger too, so the
+    # sitting's wall clock adds up instead of losing its last episode-deadline.
+    assert "ended the sitting" in result.attempts[stalled].causes[-1]
+
+
+def test_a_clean_sitting_has_an_empty_ledger(tmp_path, patched):
+    """No discards means nothing to explain — the ledger must not invent entries."""
+    out = tmp_path / "episodes.jsonl"
+    patched(_StubEpisode())
+
+    result = run_campaign("smoke", out, max_episodes=4)
+
+    assert result.attempts == {}
+    assert result.attempts_discarded == 0 and result.attempts_wall_s == 0.0
+
+
+def test_the_ledger_names_the_item_and_its_wall_clock_in_the_summary(capsys):
+    """A ledger nobody prints answers nothing. Pin the line the operator reads."""
+    from arh.cli import _print_attempts
+    from arh.runner.orchestrate import AttemptTally
+
+    _print_attempts({
+        "files-b40-t1|k2|t0.7|none|base": AttemptTally(
+            count=4, wall_s=8000.0, calls=187, causes=["quota (per_day), rotated to key 2 of 3"]),
+    })
+
+    out = capsys.readouterr().out
+    assert "files-b40-t1|k2|t0.7|none|base" in out
+    assert "2h13m" in out, "wall clock is the number that makes a stall legible"
+    assert "187 calls" in out
