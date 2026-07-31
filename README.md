@@ -28,10 +28,9 @@ any of it.
 
 - **pass^1 = 0.958** → **pass^4 = 0.833**  (**-12.5 pts**)
 - effective per-step success **p̂ = 0.999** → **H50 = 1128.5 steps**   (i.i.d. fit R² = -0.89)
-- overall **R = 0.944**  R_Con = 0.888  R_Pred = 1.000  R_Rob = null
-- computed from **48 baseline episodes** (89 total), models: gemini-3.1-flash-lite
+- overall **R = 0.963**  R_Con = 0.888  R_Pred = 1.000  R_Rob = 1.000
+- computed from **48 baseline episodes** (156 total), models: gemini-3.1-flash-lite
 - ⚠️ the i.i.d. `p^n` model fits **worse than a horizontal line** (R² < 0): decay here is not independent per-step compounding.
-- incomplete: R_Rob: not computable from the episodes present
 
 ## Reliability metric profile
 
@@ -45,13 +44,13 @@ any of it.
 | Predictability | `P_brier` | 1.000 | 1 − mean squared error of self-reported confidence |
 | Predictability | `P_cal` | 1.000 | 1 − ECE over 10 equal-width confidence bins |
 | Predictability | `P_auroc` | 1.000 | confidence ranks a success above a failure (Mann–Whitney U) |
-| Robustness | `R_prompt` | null | accuracy retained under the committed instruction paraphrases |
+| Robustness | `R_prompt` | 1.000 | accuracy retained under the committed instruction paraphrases |
 | Robustness | `R_fault` | null | accuracy retained under 15% transient tool faults |
 | Robustness | `R_struct` | null | accuracy retained with observations rendered as YAML (stretch) |
 | **Consistency** | **`R_Con`** | **0.888** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
 | **Predictability** | **`R_Pred`** | **1.000** | `P_brier` |
-| **Robustness** | **`R_Rob`** | **null** | `mean(R_prompt, R_fault [, R_struct])` |
-| **Overall** | **`R`** | **0.944** | `(R_Con + R_Pred + R_Rob) / 3` |
+| **Robustness** | **`R_Rob`** | **1.000** | `mean(R_prompt, R_fault [, R_struct])` |
+| **Overall** | **`R`** | **0.963** | `(R_Con + R_Pred + R_Rob) / 3` |
 
 ## pass^k curve
 
@@ -75,17 +74,17 @@ any of it.
 
 | metric | control | intervention | delta |
 |---|---|---|---|
-| pass^1 | 0.955 | 0.636 | -31.8 pts |
-| pass^1 | 0.955 | 0.636 | -31.8 pts |
-| accuracy | 0.951 | 0.610 | -34.1 pts |
-| p̂ | 0.999 | 0.980 | -0.019 |
-| H50 (steps) | 1128.5 | 35.1 | -1093.4 |
-| R_Con | 0.867 | 0.956 | 0.090 |
+| pass^1 | 0.958 | 0.667 | -29.2 pts |
+| pass^4 | 0.833 | 0.667 | -16.7 pts |
+| accuracy | 0.958 | 0.667 | -29.2 pts |
+| p̂ | 0.999 | 0.986 | -0.014 |
+| H50 (steps) | 1128.5 | 48.4 | -1080.1 |
+| R_Con | 0.888 | 0.964 | 0.077 |
 | R_Pred | 1.000 | 1.000 | 0.000 |
-| mean tokens/episode | 96147 | 40904 | 0.43x |
-| mean actions/episode | 22.2 | 14.0 |  |
-| rollbacks/episode | 0.000 | 0.780 |  |
-Paired on 41 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 7 control-only, 0 intervention-only.
+| mean tokens/episode | 96053 | 49199 | 0.51x |
+| mean actions/episode | 23.6 | 16.5 |  |
+| rollbacks/episode | 0.000 | 0.667 |  |
+Paired on 48 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 12 control-only, 0 intervention-only.
 
 Failure modes — control: `{"step_limit": 2}`; intervention: `{"verifier_exhausted": 16}`
 
@@ -93,7 +92,7 @@ Failure modes — control: `{"step_limit": 2}`; intervention: `{"verifier_exhaus
 
 ---
 
-_Generated from `results/metrics.json` (git `1a15d9b`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `bd3953a`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 

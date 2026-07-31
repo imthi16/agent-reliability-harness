@@ -1,11 +1,12 @@
 {
-  "R": 0.9438062495256855,
+  "R": 0.9625374996837902,
   "conditions": {
     "agent_models": [
       "gemini-3.1-flash-lite"
     ],
     "perturbations": [
-      "none"
+      "none",
+      "prompt"
     ],
     "provider": [
       "google"
@@ -28,10 +29,10 @@
   "dimensions": {
     "R_Con": 0.887612499051371,
     "R_Pred": 1.0,
-    "R_Rob": null
+    "R_Rob": 1.0
   },
-  "generated_at": "2026-07-30T14:57:54.172271+00:00",
-  "git_sha": "1a15d9b",
+  "generated_at": "2026-07-31T12:05:50.353903+00:00",
+  "git_sha": "bd3953a",
   "headline": {
     "delta_points": 12.5,
     "h50": 1128.5403584755218,
@@ -78,32 +79,33 @@
       "5": 0.020833333333333336
     }
   },
-  "incomplete": [
-    "R_Rob: not computable from the episodes present"
-  ],
+  "incomplete": [],
   "intervention": {
     "control": {
-      "R_Con": 0.8665230076401618,
+      "R_Con": 0.887612499051371,
       "R_Pred": 1.0,
-      "accuracy": 0.9512195121951219,
+      "accuracy": 0.9583333333333334,
       "failure_modes": {
         "step_limit": 2
       },
       "h50": 1128.5403584755218,
-      "k_max": 1,
-      "mean_api_calls": 24.21951219512195,
-      "mean_cost_usd": 0.028621397435897436,
-      "mean_n_actions": 22.21951219512195,
+      "k_max": 4,
+      "mean_api_calls": 25.5625,
+      "mean_cost_usd": 0.028276625000000003,
+      "mean_n_actions": 23.5625,
       "mean_rollbacks": 0.0,
-      "mean_total_tokens": 96146.60975609756,
-      "mean_wall_time_s": 95.49387358029327,
-      "n_episodes": 41,
+      "mean_total_tokens": 96053.47916666667,
+      "mean_wall_time_s": 99.36644962908395,
+      "n_episodes": 48,
       "p_hat": 0.9993859906257325,
-      "pass_1": 0.9545454545454546,
+      "pass_1": 0.9583333333333334,
       "pass_k": {
-        "1": 0.9545454545454546
+        "1": 0.9583333333333334,
+        "2": 0.9166666666666666,
+        "3": 0.875,
+        "4": 0.8333333333333334
       },
-      "pass_k_max": 0.9545454545454546,
+      "pass_k_max": 0.8333333333333334,
       "s_by_bucket": {
         "10": 0.9166666666666666,
         "20": 1.0,
@@ -113,52 +115,55 @@
       "verifier_model_calls": 0
     },
     "delta": {
-      "R_Con": 0.08953314156098369,
+      "R_Con": 0.07661864700140608,
       "R_Pred": 0.0,
-      "accuracy_points": -34.14634146341463,
-      "cost_multiple_api_calls": 0.6294058408862034,
-      "cost_multiple_tokens": 0.4254320954457002,
-      "cost_multiple_usd": 0.4065295954892073,
-      "h50": -1093.4011088785285,
-      "p_hat": -0.018918436631768953,
-      "pass_1_points": -31.818181818181824,
-      "pass_k_max_points": -31.818181818181824
+      "accuracy_points": -29.166666666666675,
+      "cost_multiple_api_calls": 0.700081499592502,
+      "cost_multiple_tokens": 0.5122014277202782,
+      "cost_multiple_usd": 0.49098342417691876,
+      "h50": -1080.104205220564,
+      "p_hat": -0.013594614875561017,
+      "pass_1_points": -29.166666666666675,
+      "pass_k_max_points": -16.666666666666675
     },
     "intervention": {
-      "R_Con": 0.9560561492011455,
+      "R_Con": 0.964231146052777,
       "R_Pred": 1.0,
-      "accuracy": 0.6097560975609756,
+      "accuracy": 0.6666666666666666,
       "failure_modes": {
         "verifier_exhausted": 16
       },
-      "h50": 35.139249596993224,
-      "k_max": 1,
-      "mean_api_calls": 15.24390243902439,
-      "mean_cost_usd": 0.01163544512195122,
-      "mean_n_actions": 14.0,
-      "mean_rollbacks": 0.7804878048780488,
-      "mean_total_tokens": 40903.85365853659,
-      "mean_wall_time_s": 54.20210949163465,
-      "n_episodes": 41,
-      "p_hat": 0.9804675539939636,
-      "pass_1": 0.6363636363636364,
+      "h50": 48.43615325495788,
+      "k_max": 4,
+      "mean_api_calls": 17.895833333333332,
+      "mean_cost_usd": 0.013883354166666667,
+      "mean_n_actions": 16.541666666666668,
+      "mean_rollbacks": 0.6666666666666666,
+      "mean_total_tokens": 49198.729166666664,
+      "mean_wall_time_s": 63.654380150396115,
+      "n_episodes": 48,
+      "p_hat": 0.9857913757501715,
+      "pass_1": 0.6666666666666666,
       "pass_k": {
-        "1": 0.6363636363636364
+        "1": 0.6666666666666666,
+        "2": 0.6666666666666666,
+        "3": 0.6666666666666666,
+        "4": 0.6666666666666666
       },
-      "pass_k_max": 0.6363636363636364,
+      "pass_k_max": 0.6666666666666666,
       "s_by_bucket": {
         "10": 0.6666666666666666,
         "20": 0.6666666666666666,
-        "40": 0.5,
+        "40": 0.6666666666666666,
         "5": 0.6666666666666666
       },
       "verifier_model_calls": 0
     },
     "k_max_comparable": true,
-    "n_paired_cells": 41,
+    "n_paired_cells": 48,
     "preregistered": true,
     "unpaired_episodes_excluded": {
-      "control_only": 7,
+      "control_only": 12,
       "intervention_only": 0
     },
     "variant": "pruned",
@@ -167,29 +172,32 @@
     ]
   },
   "intervention_by_variant": {
-    "pruned": {
+    "localized": {
       "control": {
-        "R_Con": 0.8665230076401618,
+        "R_Con": 0.887612499051371,
         "R_Pred": 1.0,
-        "accuracy": 0.9512195121951219,
+        "accuracy": 0.9583333333333334,
         "failure_modes": {
           "step_limit": 2
         },
         "h50": 1128.5403584755218,
-        "k_max": 1,
-        "mean_api_calls": 24.21951219512195,
-        "mean_cost_usd": 0.028621397435897436,
-        "mean_n_actions": 22.21951219512195,
+        "k_max": 4,
+        "mean_api_calls": 25.5625,
+        "mean_cost_usd": 0.028276625000000003,
+        "mean_n_actions": 23.5625,
         "mean_rollbacks": 0.0,
-        "mean_total_tokens": 96146.60975609756,
-        "mean_wall_time_s": 95.49387358029327,
-        "n_episodes": 41,
+        "mean_total_tokens": 96053.47916666667,
+        "mean_wall_time_s": 99.36644962908395,
+        "n_episodes": 48,
         "p_hat": 0.9993859906257325,
-        "pass_1": 0.9545454545454546,
+        "pass_1": 0.9583333333333334,
         "pass_k": {
-          "1": 0.9545454545454546
+          "1": 0.9583333333333334,
+          "2": 0.9166666666666666,
+          "3": 0.875,
+          "4": 0.8333333333333334
         },
-        "pass_k_max": 0.9545454545454546,
+        "pass_k_max": 0.8333333333333334,
         "s_by_bucket": {
           "10": 0.9166666666666666,
           "20": 1.0,
@@ -199,52 +207,146 @@
         "verifier_model_calls": 0
       },
       "delta": {
-        "R_Con": 0.08953314156098369,
+        "R_Con": 0.06218240439990774,
         "R_Pred": 0.0,
-        "accuracy_points": -34.14634146341463,
-        "cost_multiple_api_calls": 0.6294058408862034,
-        "cost_multiple_tokens": 0.4254320954457002,
-        "cost_multiple_usd": 0.4065295954892073,
-        "h50": -1093.4011088785285,
-        "p_hat": -0.018918436631768953,
-        "pass_1_points": -31.818181818181824,
-        "pass_k_max_points": -31.818181818181824
+        "accuracy_points": -29.166666666666675,
+        "cost_multiple_api_calls": 0.6862265688671557,
+        "cost_multiple_tokens": 0.49270209065392606,
+        "cost_multiple_usd": 0.47751105521492276,
+        "h50": -1080.104205220564,
+        "p_hat": -0.013594614875561017,
+        "pass_1_points": -29.166666666666675,
+        "pass_k_max_points": -16.666666666666675
       },
       "intervention": {
-        "R_Con": 0.9560561492011455,
+        "R_Con": 0.9497949034512787,
         "R_Pred": 1.0,
-        "accuracy": 0.6097560975609756,
+        "accuracy": 0.6666666666666666,
         "failure_modes": {
           "verifier_exhausted": 16
         },
-        "h50": 35.139249596993224,
-        "k_max": 1,
-        "mean_api_calls": 15.24390243902439,
-        "mean_cost_usd": 0.01163544512195122,
-        "mean_n_actions": 14.0,
-        "mean_rollbacks": 0.7804878048780488,
-        "mean_total_tokens": 40903.85365853659,
-        "mean_wall_time_s": 54.20210949163465,
-        "n_episodes": 41,
-        "p_hat": 0.9804675539939636,
-        "pass_1": 0.6363636363636364,
+        "h50": 48.43615325495788,
+        "k_max": 4,
+        "mean_api_calls": 17.541666666666668,
+        "mean_cost_usd": 0.013502401041666667,
+        "mean_n_actions": 16.5,
+        "mean_rollbacks": 0.7083333333333334,
+        "mean_total_tokens": 47325.75,
+        "mean_wall_time_s": 59.28863453506316,
+        "n_episodes": 48,
+        "p_hat": 0.9857913757501715,
+        "pass_1": 0.6666666666666666,
         "pass_k": {
-          "1": 0.6363636363636364
+          "1": 0.6666666666666666,
+          "2": 0.6666666666666666,
+          "3": 0.6666666666666666,
+          "4": 0.6666666666666666
         },
-        "pass_k_max": 0.6363636363636364,
+        "pass_k_max": 0.6666666666666666,
         "s_by_bucket": {
           "10": 0.6666666666666666,
           "20": 0.6666666666666666,
-          "40": 0.5,
+          "40": 0.6666666666666666,
           "5": 0.6666666666666666
         },
         "verifier_model_calls": 0
       },
       "k_max_comparable": true,
-      "n_paired_cells": 41,
+      "n_paired_cells": 48,
+      "preregistered": false,
+      "unpaired_episodes_excluded": {
+        "control_only": 12,
+        "intervention_only": 0
+      },
+      "variant": "localized",
+      "warnings": [
+        "rollbacks occurred yet the treated arm used no more tokens than the control \u2014 retries should cost something, so token accounting is suspect"
+      ]
+    },
+    "pruned": {
+      "control": {
+        "R_Con": 0.887612499051371,
+        "R_Pred": 1.0,
+        "accuracy": 0.9583333333333334,
+        "failure_modes": {
+          "step_limit": 2
+        },
+        "h50": 1128.5403584755218,
+        "k_max": 4,
+        "mean_api_calls": 25.5625,
+        "mean_cost_usd": 0.028276625000000003,
+        "mean_n_actions": 23.5625,
+        "mean_rollbacks": 0.0,
+        "mean_total_tokens": 96053.47916666667,
+        "mean_wall_time_s": 99.36644962908395,
+        "n_episodes": 48,
+        "p_hat": 0.9993859906257325,
+        "pass_1": 0.9583333333333334,
+        "pass_k": {
+          "1": 0.9583333333333334,
+          "2": 0.9166666666666666,
+          "3": 0.875,
+          "4": 0.8333333333333334
+        },
+        "pass_k_max": 0.8333333333333334,
+        "s_by_bucket": {
+          "10": 0.9166666666666666,
+          "20": 1.0,
+          "40": 1.0,
+          "5": 0.9166666666666666
+        },
+        "verifier_model_calls": 0
+      },
+      "delta": {
+        "R_Con": 0.07661864700140608,
+        "R_Pred": 0.0,
+        "accuracy_points": -29.166666666666675,
+        "cost_multiple_api_calls": 0.700081499592502,
+        "cost_multiple_tokens": 0.5122014277202782,
+        "cost_multiple_usd": 0.49098342417691876,
+        "h50": -1080.104205220564,
+        "p_hat": -0.013594614875561017,
+        "pass_1_points": -29.166666666666675,
+        "pass_k_max_points": -16.666666666666675
+      },
+      "intervention": {
+        "R_Con": 0.964231146052777,
+        "R_Pred": 1.0,
+        "accuracy": 0.6666666666666666,
+        "failure_modes": {
+          "verifier_exhausted": 16
+        },
+        "h50": 48.43615325495788,
+        "k_max": 4,
+        "mean_api_calls": 17.895833333333332,
+        "mean_cost_usd": 0.013883354166666667,
+        "mean_n_actions": 16.541666666666668,
+        "mean_rollbacks": 0.6666666666666666,
+        "mean_total_tokens": 49198.729166666664,
+        "mean_wall_time_s": 63.654380150396115,
+        "n_episodes": 48,
+        "p_hat": 0.9857913757501715,
+        "pass_1": 0.6666666666666666,
+        "pass_k": {
+          "1": 0.6666666666666666,
+          "2": 0.6666666666666666,
+          "3": 0.6666666666666666,
+          "4": 0.6666666666666666
+        },
+        "pass_k_max": 0.6666666666666666,
+        "s_by_bucket": {
+          "10": 0.6666666666666666,
+          "20": 0.6666666666666666,
+          "40": 0.6666666666666666,
+          "5": 0.6666666666666666
+        },
+        "verifier_model_calls": 0
+      },
+      "k_max_comparable": true,
+      "n_paired_cells": 48,
       "preregistered": true,
       "unpaired_episodes_excluded": {
-        "control_only": 7,
+        "control_only": 12,
         "intervention_only": 0
       },
       "variant": "pruned",
@@ -255,7 +357,7 @@
   },
   "langsmith_projects": [],
   "n_baseline_episodes": 48,
-  "n_episodes": 89,
+  "n_episodes": 156,
   "pass_k": {
     "1": 0.9583333333333334,
     "2": 0.9166666666666666,
@@ -297,11 +399,18 @@
     "n_unscored": 1
   },
   "robustness": {
-    "R_Rob": null,
+    "R_Rob": 1.0,
     "R_fault": null,
     "R_fault_detail": null,
-    "R_prompt": null,
-    "R_prompt_detail": null,
+    "R_prompt": 1.0,
+    "R_prompt_detail": {
+      "acc_baseline": 0.8333333333333334,
+      "acc_perturbed": 0.8333333333333334,
+      "n_baseline": 12,
+      "n_perturbed": 12,
+      "n_tasks": 3,
+      "ratio": 1.0
+    },
     "R_struct": null,
     "R_struct_detail": null
   }
