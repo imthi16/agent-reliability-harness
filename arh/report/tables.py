@@ -9,6 +9,10 @@ metric. Two consequences worth stating:
   is a result about the agent.
 - **Every table carries its sample size.** A 16-episode profile and a 576-episode
   profile look identical once the numbers are formatted.
+- **A score can be well-measured and still unevidenced.** `null` covers "not
+  measured"; it does not cover a number computed over a sample that cannot
+  support it. Those get a stated caveat beside the value rather than a
+  suppression, because the number is real — its warrant is what is thin.
 """
 
 from __future__ import annotations
@@ -16,6 +20,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+
+# Below this many episodes in the *rarer* outcome class, the predictability slots
+# are reported with a caveat. They are all discrimination scores: an agent that
+# passes 47 of 48 earns P_brier ≈ 1.0 from 47 easy positives without ever
+# demonstrating it can recognise a failure. Five is a judgement call, chosen as
+# the point below which a single episode moves the score by a visible margin.
+MIN_MINORITY_CLASS = 5
 
 # The 12 slots, in the order hal.cs.princeton.edu/reliability/methodology presents
 # them, so the table maps 1:1 to the published profile.
@@ -113,6 +124,14 @@ def headline_block(metrics: dict) -> str:
     if fit.get("r_squared") is not None and fit["r_squared"] < 0:
         lines.append("- ⚠️ the i.i.d. `p^n` model fits **worse than a horizontal line** "
                      "(R² < 0): decay here is not independent per-step compounding.")
+    pred = metrics.get("predictability") or {}
+    minority = pred.get("minority_class")
+    if minority is not None and 0 <= minority < MIN_MINORITY_CLASS:
+        lines.append(
+            f"- ⚠️ predictability rests on **{pred.get('n_negative')} failed** and "
+            f"**{pred.get('n_positive')} passed** scored episodes: `P_brier` / `P_cal` / "
+            f"`P_auroc` all measure telling the two apart, so with a minority class this "
+            f"thin they are **unevidenced, not high**.")
     incomplete = metrics.get("incomplete") or []
     if incomplete:
         lines.append("- incomplete: " + "; ".join(incomplete))

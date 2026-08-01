@@ -603,3 +603,19 @@ Two process notes worth keeping:
 
 - **The prior entry's error was reasoning from the harness's own error message as if it were ground truth.** The message asserted a cause; the trajectory only showed a hash. Recovering the actual call took one brute-force loop over candidate arg dicts and would have falsified the story before an arm was designed around it.
 - **A negative result deserves the same scrutiny as a positive one.** "Do not tune until it wins" correctly stopped the mechanism being tuned, but it does not exempt a *measurement* from being checked — and 0/16 with byte-identical retries was the anomaly that should have prompted it. The rule guards against motivated tuning, not against verifying the instrument.
+
+## A perfect score with nothing behind it: predictability now carries its class balance (2026-08-01)
+
+`R_Pred = P_brier = 1.000`, `P_cal = 1.000`, `P_auroc = 1.000` — three perfect scores, and checking them was worthwhile. The arithmetic is right: of 47 scored baseline episodes, 46 passed with confidence 1.0 and the single failure answered 0.0, so the mean squared error really is zero. Confidence is genuinely elicited, too — `confidence.py` asks the model and records `None` on a parse failure, with no path from the checker to the number.
+
+What is wrong is the warrant. All three slots measure **the same thing** — can the agent tell a success from a failure — so all three are bounded by the *rarer* outcome. A perfect Brier over 46 easy positives and one negative is indistinguishable, once formatted, from a perfect Brier over a balanced sample. The report had no way to say which it was holding.
+
+So `predictability_profile` now emits `n_positive`, `n_negative` and `minority_class` beside the scores, and the headline block warns below `MIN_MINORITY_CLASS = 5`. Deliberately a caveat, not a suppression: the number is real and recomputable, and nulling it would claim "not measured" about something that was measured. It is the *evidence* that is thin, and only the counts can say so. This is the same distinction the file already draws for `null` vs a zero bar, one level down.
+
+It earned its keep immediately. Re-collecting under the argument-error fix, the first 44 baseline episodes contain **zero failures**, so `P_brier = 1.000` now rests on no negatives whatsoever, and `P_auroc` correctly returns `null` because there is nothing to discriminate. Before this change the headline would have read `R_Pred = 1.000` with no indication that the sample could not support any value at all.
+
+Fixed while here: `predictability_profile` iterated `records` twice after `_pairs()` had already consumed it, so `n_unscored` silently reported 0 for any generator input. Callers pass lists today, which is why it never surfaced — the count is only correct by luck of the call site. Materialised once; a test passes a generator.
+
+Two things this does **not** claim. It is not evidence the agent is well calibrated — the live behaviour is a saturated 0-or-100 answer, which `test_constant_confidence_is_visible_as_degenerate_auroc` already pins as scoring a respectable Brier while discriminating nothing. And it is not a reason to prefer harder tasks in order to manufacture negatives; the class balance is an observation about what the campaign can currently evidence, not a target.
+
+`uv run pytest -q` → **263 passed** (2 new).

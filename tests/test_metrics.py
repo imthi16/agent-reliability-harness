@@ -22,7 +22,9 @@ from arh.metrics.consistency import (
 )
 from arh.metrics.horizon import fit_horizon, variance_by_bucket
 from arh.metrics.pass_k import pass_hat_k, pass_k_curve
-from arh.metrics.predictability import auroc, brier_score, expected_calibration_error
+from arh.metrics.predictability import (
+    auroc, brier_score, expected_calibration_error, predictability_profile,
+)
 from arh.metrics.robustness import robustness_profile, robustness_ratio
 from arh.runner.record import EpisodeRecord
 
@@ -296,6 +298,44 @@ def test_constant_confidence_is_visible_as_degenerate_auroc():
     pairs = [(1.0, 1)] * 8 + [(1.0, 0)] * 2
     assert auroc(pairs) == pytest.approx(0.5), "no discrimination"
     assert brier_score(pairs) == pytest.approx(0.8)   # still looks respectable
+
+
+def test_profile_reports_class_balance_behind_the_scores():
+    """A perfect Brier off one failure must not look like a perfect Brier off fifty.
+
+    Measured on the 2026-08-01 campaign: 47 scored baseline episodes, 46 passes
+    with confidence 1.0 and a single failure at 0.0, giving P_brier = P_auroc =
+    1.000. The arithmetic is right and the evidence is one episode; nothing in
+    the profile said so, so the counts are part of the profile now.
+    """
+    records = [rec("t1", k=i, success=True, confidence=1.0) for i in range(46)]
+    records.append(rec("t1", k=46, success=False, confidence=0.0))
+    records.append(rec("t1", k=47, success=False, confidence=None))   # unparsed
+
+    profile = predictability_profile(records)
+    assert profile["P_brier"] == pytest.approx(1.0)
+    assert profile["n_scored"] == 47
+    assert profile["n_unscored"] == 1        # exhausted-iterator bug would say 0
+    assert profile["n_positive"] == 46
+    assert profile["n_negative"] == 1
+    assert profile["minority_class"] == 1
+
+    # Balanced sample, same perfect score — distinguishable only by the counts.
+    balanced = ([rec("t2", k=i, success=True, confidence=1.0) for i in range(20)]
+                + [rec("t2", k=20 + i, success=False, confidence=0.0) for i in range(20)])
+    other = predictability_profile(balanced)
+    assert other["P_brier"] == pytest.approx(profile["P_brier"])
+    assert other["minority_class"] == 20
+
+
+def test_profile_accepts_a_generator_without_losing_the_unscored_count():
+    """`_pairs` consumes the iterable; a second pass over it used to see nothing."""
+    def gen():
+        yield rec("t1", k=0, success=True, confidence=1.0)
+        yield rec("t1", k=1, success=False, confidence=None)
+
+    profile = predictability_profile(gen())
+    assert profile["n_scored"] == 1 and profile["n_unscored"] == 1
 
 
 # ============================================================ robustness

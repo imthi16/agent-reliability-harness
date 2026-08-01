@@ -8,6 +8,14 @@ Diagnostics, reported but not aggregated:
 
 Episodes without a parsed confidence are excluded, never defaulted — a
 substituted 0.5 would manufacture calibration that was not measured.
+
+All three ask the same question — can the agent tell a success from a failure?
+— so all three are only as informative as the *rarer* of the two outcomes. A
+campaign whose agent passes 47 of 48 scores P_brier ≈ 1.0 on the strength of 47
+easy positives, and that number is indistinguishable in the report from the same
+score over a balanced sample. So `n_positive` / `n_negative` are reported beside
+the scores and `minority_class` is what the report warns on: the metric is not
+wrong, it is unevidenced, and only the class counts can say which.
 """
 
 from __future__ import annotations
@@ -71,14 +79,22 @@ def auroc(pairs: Sequence[tuple[float, int]]) -> float | None:
 
 
 def predictability_profile(records: Iterable[EpisodeRecord]) -> dict:
+    records = list(records)
     pairs = _pairs(records)
     ece = expected_calibration_error(pairs)
     brier = brier_score(pairs)
+    n_pos = sum(1 for _, y in pairs if y == 1)
+    n_neg = len(pairs) - n_pos
     return {
         "P_brier": brier,
         "P_cal": None if ece is None else 1.0 - ece,
         "P_auroc": auroc(pairs),
         "n_scored": len(pairs),
         "n_unscored": sum(1 for r in records if r.confidence is None),
+        # Class balance of the scored sample. Every score above is a
+        # discrimination score, so these bound what any of them can evidence.
+        "n_positive": n_pos,
+        "n_negative": n_neg,
+        "minority_class": min(n_pos, n_neg) if pairs else 0,
         "R_Pred": brier,
     }
