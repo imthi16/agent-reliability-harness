@@ -558,3 +558,48 @@ Two related accounting facts, recorded rather than silently fixed:
 - The ledger does not explain the 2026-07-30 stall retroactively. Nothing can; the attempts were never written. It makes the next one answerable in one line.
 
 `uv run pytest -q` → **260 passed** (4 new).
+
+## The argument names were never wrong: a harness defect, not an intervention finding (2026-08-01)
+
+**This corrects the central factual claim of *Phase 5 first real data* (2026-07-30) and invalidates 73 episodes.** That entry reported the intervention backfiring on every `pipeline` task and explained it by pruning: the agent "calls `filter_rows` with wrong argument names", the prune removes the only record of what it passed, so it cannot see the diff and re-emits. The mechanism was plausible, the byte-level evidence was real, and the conclusion was wrong.
+
+The declared post-hoc arm was the test. `intervention_loc` quotes the agent's own arguments back in the hint — precisely the missing information the pruning story predicted would fix it. It completed 48/48 and produced **results identical to the pre-registered arm down to the `args_hash` sequence**: 32 passed, the same 16 `verifier_exhausted`, the same tasks, the same calls. A correction that supplies exactly the information a hypothesis says is missing, and changes literally nothing, is a falsification.
+
+**What the agent actually called.** `args_hash` is a truncated SHA-256 of the canonicalised args, so the call is recoverable by search rather than assumption. Against `pipeline-b05-t1`'s failing hash `706f4136af2035d1`:
+
+```
+filter_rows(src='g1a', dest='g1b', column='amount', op='gte', value='301')
+```
+
+Every argument **name is correct**. The sole deviation from canonical is `value='301'` as a string rather than the integer `301` — and `TOOL_SPECS` declares `value` as `["string","number"]`, so a string is schema-valid. What it is not is comparable: `_FILTER_OPS["gte"]` evaluates `13 >= '301'` and Python raises `TypeError`.
+
+**The defect.** `EnvBase.call` wrapped the invocation in a bare `except TypeError` and attributed every one of them to the signature:
+
+```python
+except TypeError:
+    return {"ok": False, "error": f"invalid arguments for '{tool}'; expected {expected}"}
+```
+
+Two unrelated mistakes therefore produced byte-identical text. Verified on the live env — a wrong-name call and a wrong-value-type call both returned `invalid arguments for 'filter_rows'; expected ['src','dest','column','op','value']`.
+
+So the agent was told its argument names were wrong while looking at argument names that matched the expected list exactly. There was no edit to make. It re-emitted the identical call, three times, in 16 of 16 episodes, at T=0.7 — and the determinism that read as "the agent has no new information" was really "the agent has been handed a false diagnosis it cannot act on." Quoting the arguments back could not help: it only confirms names that were already right, while the error never mentions the value type that is actually at fault.
+
+**Fixed** by binding the signature explicitly before calling, so the two failures are diagnosed separately:
+
+| call | error now |
+|---|---|
+| `value='301'` (body raises) | `filter_rows failed on these argument values: '>=' not supported between instances of 'int' and 'str'` |
+| `source=` instead of `src=` | `invalid arguments for 'filter_rows': missing a required argument: 'src'; expected [...]` |
+
+`tests/test_tasks.py::test_body_type_error_is_not_reported_as_bad_argument_names` pins that the two are distinguishable, since that distinction is the only thing standing between this agent and the loop. `uv run pytest -q` → **261 passed**.
+
+**Data invalidated: 73 of 157 episodes.** The fix changes what the agent observes, so any episode whose trajectory contains the old message is no longer comparable to one collected after. Contamination was measured per episode, not assumed: `invalid arguments` appears in 63 episodes spanning `pipeline-{b05,b10,b20,b40}-t1` and `orders-b40-t1`. Because consistency and paired before/after metrics compare runs *within* a (task, arm) cell, the quarantine is taken at whole-task granularity across all arms — 73 episodes — rather than dropping individual runs and leaving mixed cells.
+
+They are moved to `results/raw/quarantine_pre_argfix.jsonl`, not deleted (`episodes.jsonl.bak-argfix` holds the pre-split file). **84 episodes survive**, covering all four `files` tasks and `orders-{b05,b10,b20}-t1`, whose trajectories never hit the path. Re-collection is ~1,400 calls, about one sitting.
+
+**What this costs the study, and what it does not.** The headline Phase 5 negative result — "a literature-motivated intervention backfires" — is withdrawn pending re-collection. It was substantially an artifact: the intervention converts a *recoverable observation* into a terminal one, but the observation was only unrecoverable because it was false. The general shape of the second effect in the 2026-07-30 entry still stands on its own evidence and is unaffected by the message text: the baseline spends 4–10 failed tool calls per episode on these tasks and still passes, so `tool_error` gating with `MAX_RETRIES_PER_STEP=2` is mis-scaled against this agent's observed convergence cost regardless. Whether that alone is enough to make the intervention lose is now an open question with real data pending.
+
+Two process notes worth keeping:
+
+- **The prior entry's error was reasoning from the harness's own error message as if it were ground truth.** The message asserted a cause; the trajectory only showed a hash. Recovering the actual call took one brute-force loop over candidate arg dicts and would have falsified the story before an arm was designed around it.
+- **A negative result deserves the same scrutiny as a positive one.** "Do not tune until it wins" correctly stopped the mechanism being tuned, but it does not exempt a *measurement* from being checked — and 0/16 with byte-identical retries was the anomaly that should have prompted it. The rule guards against motivated tuning, not against verifying the instrument.

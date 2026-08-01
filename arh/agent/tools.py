@@ -13,6 +13,7 @@ never raises for agent-caused errors.
 
 from __future__ import annotations
 
+import inspect
 import random
 from copy import deepcopy
 
@@ -53,14 +54,29 @@ class EnvBase:
     def call(self, tool: str, args: dict) -> dict:
         if tool not in self.TOOL_NAMES:
             return {"ok": False, "error": f"unknown tool '{tool}'"}
+        fn = getattr(self, tool)
+        # Bind first, so a signature mismatch is diagnosed as one. A bare
+        # `except TypeError` around the call cannot tell "you passed the wrong
+        # argument names" from "the body raised TypeError comparing a str to an
+        # int" — and it reported both as the former. An agent whose argument
+        # names were already correct was told they were wrong, so it had no
+        # edit to make and re-emitted a byte-identical call until its retries
+        # ran out. See PROGRESS.md 2026-08-01.
         try:
-            result = getattr(self, tool)(**args)
+            inspect.signature(fn).bind(**args)
+        except TypeError as exc:
+            expected = self._spec_args(tool)
+            return {"ok": False,
+                    "error": f"invalid arguments for '{tool}': {exc}; expected {expected}"}
+        try:
+            result = fn(**args)
             return {"ok": True, "result": result}
         except ToolError as exc:
             return {"ok": False, "error": str(exc)}
-        except TypeError:
-            expected = self._spec_args(tool)
-            return {"ok": False, "error": f"invalid arguments for '{tool}'; expected {expected}"}
+        except TypeError as exc:
+            # Raised inside the tool. The message is the observation the agent
+            # needs; naming the argument names here would be actively wrong.
+            return {"ok": False, "error": f"{tool} failed on these argument values: {exc}"}
 
     def snapshot(self) -> dict:
         raise NotImplementedError

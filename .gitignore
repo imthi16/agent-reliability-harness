@@ -30,3 +30,13 @@ results/*
 results/raw/*
 !results/raw/*.jsonl
 results/logs/
+
+# Episodes withdrawn from the study, kept for audit. A withdrawal is a claim
+# about data ("these 73 are not comparable"), and a claim nobody can check is
+# worth as much as an uncommitted number. Deliberately NOT under results/raw/:
+# `arh metrics` globs `raw/*.jsonl`, so a quarantine file left there is silently
+# read straight back into the metrics it was removed from — which happened once.
+!results/quarantine/
+results/quarantine/*
+!results/quarantine/*.jsonl
+results/quarantine/*.bak-*

@@ -69,6 +69,36 @@ def test_unknown_tool_and_bad_args_are_soft_errors():
     assert r["ok"] is False and "invalid arguments" in r["error"]
 
 
+def test_body_type_error_is_not_reported_as_bad_argument_names():
+    """A TypeError from inside a tool must not be blamed on the argument names.
+
+    The two are different mistakes needing opposite corrections, and conflating
+    them cost the first intervention campaign 16 episodes: the agent passed
+    `value` as a string, was told its argument *names* were wrong, found nothing
+    to change about names that were already correct, and re-emitted a
+    byte-identical call until its retries ran out. The error text is the only
+    thing standing between the agent and that loop, so it is pinned here.
+    """
+    env = make_env("pipeline", 1)
+    env.call("load_dataset", {"source": sorted(env.state["sources"])[0], "dest": "t"})
+
+    # Correct names, but a value the body cannot compare against an int column.
+    body = env.call("filter_rows",
+                    {"src": "t", "dest": "u", "column": "amount", "op": "gte", "value": "301"})
+    assert body["ok"] is False
+    assert "invalid arguments" not in body["error"]
+    assert "not supported between" in body["error"]
+
+    # A real signature mismatch still says so, and still lists what was expected.
+    sig = env.call("filter_rows",
+                   {"source": "t", "dest": "u", "column": "amount", "op": "gte", "value": 301})
+    assert sig["ok"] is False and "invalid arguments" in sig["error"]
+    assert "'src'" in sig["error"]
+
+    # The two diagnoses must be distinguishable — that is the whole point.
+    assert body["error"] != sig["error"]
+
+
 # ------------------------------------------------------------------ canonical traces
 
 

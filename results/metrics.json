@@ -1,12 +1,11 @@
 {
-  "R": 0.9625374996837902,
+  "R": 0.9675569408400764,
   "conditions": {
     "agent_models": [
       "gemini-3.1-flash-lite"
     ],
     "perturbations": [
-      "none",
-      "prompt"
+      "none"
     ],
     "provider": [
       "google"
@@ -19,27 +18,27 @@
     ]
   },
   "consistency": {
-    "C_conf": 0.9459594689067654,
-    "C_out": 0.875,
-    "C_res": 0.8761873147873507,
-    "C_traj_d": 0.9293431688004312,
-    "C_traj_s": 0.8939571959330941,
-    "R_Con": 0.887612499051371
+    "C_conf": 1.0,
+    "C_out": 1.0,
+    "C_res": 0.8918730240599215,
+    "C_traj_d": 0.9361706197825004,
+    "C_traj_s": 0.8907666221785736,
+    "R_Con": 0.9351138816801527
   },
   "dimensions": {
-    "R_Con": 0.887612499051371,
+    "R_Con": 0.9351138816801527,
     "R_Pred": 1.0,
-    "R_Rob": 1.0
+    "R_Rob": null
   },
-  "generated_at": "2026-07-31T12:05:50.353903+00:00",
-  "git_sha": "bd3953a",
+  "generated_at": "2026-08-01T08:34:01.905763+00:00",
+  "git_sha": "b74fcc1",
   "headline": {
-    "delta_points": 12.5,
-    "h50": 1128.5403584755218,
+    "delta_points": 0.0,
+    "h50": null,
     "k_max": 4,
-    "p_hat": 0.9993859906257325,
-    "pass_1": 0.9583333333333334,
-    "pass_k_max": 0.8333333333333334
+    "p_hat": 1.0,
+    "pass_1": 1.0,
+    "pass_k_max": 1.0
   },
   "horizon": {
     "fit": {
@@ -50,326 +49,310 @@
         40
       ],
       "excluded_buckets": [],
-      "h50": 1128.5403584755218,
+      "h50": null,
       "observed": [
-        0.9166666666666666,
-        0.9166666666666666,
+        1.0,
+        1.0,
         1.0,
         1.0
       ],
-      "p_hat": 0.9993859906257325,
+      "p_hat": 1.0,
       "predicted": [
-        0.9969337208896286,
-        0.9938768438468399,
-        0.9877911807349559,
-        0.9757314167377582
+        1.0,
+        1.0,
+        1.0,
+        1.0
       ],
-      "r_squared": -0.8941176470588237
+      "r_squared": null
     },
     "s_by_bucket": {
-      "10": 0.9166666666666666,
+      "10": 1.0,
       "20": 1.0,
       "40": 1.0,
-      "5": 0.9166666666666666
+      "5": 1.0
     },
     "variance_by_bucket": {
-      "10": 0.020833333333333336,
+      "10": 0.0,
       "20": 0.0,
       "40": 0.0,
-      "5": 0.020833333333333336
+      "5": 0.0
     }
   },
-  "incomplete": [],
+  "incomplete": [
+    "R_Rob: not computable from the episodes present"
+  ],
   "intervention": {
     "control": {
-      "R_Con": 0.887612499051371,
+      "R_Con": 0.9351138816801527,
       "R_Pred": 1.0,
-      "accuracy": 0.9583333333333334,
-      "failure_modes": {
-        "step_limit": 2
-      },
-      "h50": 1128.5403584755218,
+      "accuracy": 1.0,
+      "failure_modes": {},
+      "h50": null,
       "k_max": 4,
-      "mean_api_calls": 25.5625,
-      "mean_cost_usd": 0.028276625000000003,
-      "mean_n_actions": 23.5625,
+      "mean_api_calls": 21.5,
+      "mean_cost_usd": 0.017659846153846154,
+      "mean_n_actions": 19.5,
       "mean_rollbacks": 0.0,
-      "mean_total_tokens": 96053.47916666667,
-      "mean_wall_time_s": 99.36644962908395,
-      "n_episodes": 48,
-      "p_hat": 0.9993859906257325,
-      "pass_1": 0.9583333333333334,
+      "mean_total_tokens": 59730.25,
+      "mean_wall_time_s": 77.3459656563573,
+      "n_episodes": 28,
+      "p_hat": 1.0,
+      "pass_1": 1.0,
       "pass_k": {
-        "1": 0.9583333333333334,
-        "2": 0.9166666666666666,
-        "3": 0.875,
-        "4": 0.8333333333333334
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0,
+        "4": 1.0
       },
-      "pass_k_max": 0.8333333333333334,
+      "pass_k_max": 1.0,
       "s_by_bucket": {
-        "10": 0.9166666666666666,
+        "10": 1.0,
         "20": 1.0,
         "40": 1.0,
-        "5": 0.9166666666666666
+        "5": 1.0
       },
       "verifier_model_calls": 0
     },
     "delta": {
-      "R_Con": 0.07661864700140608,
+      "R_Con": 0.022149310798216915,
       "R_Pred": 0.0,
-      "accuracy_points": -29.166666666666675,
-      "cost_multiple_api_calls": 0.700081499592502,
-      "cost_multiple_tokens": 0.5122014277202782,
-      "cost_multiple_usd": 0.49098342417691876,
-      "h50": -1080.104205220564,
-      "p_hat": -0.013594614875561017,
-      "pass_1_points": -29.166666666666675,
-      "pass_k_max_points": -16.666666666666675
+      "accuracy_points": 0.0,
+      "cost_multiple_api_calls": 1.014950166112957,
+      "cost_multiple_tokens": 1.0162026061214497,
+      "cost_multiple_usd": 0.9519148409566371,
+      "h50": null,
+      "p_hat": 0.0,
+      "pass_1_points": 0.0,
+      "pass_k_max_points": 0.0
     },
     "intervention": {
-      "R_Con": 0.964231146052777,
+      "R_Con": 0.9572631924783697,
       "R_Pred": 1.0,
-      "accuracy": 0.6666666666666666,
-      "failure_modes": {
-        "verifier_exhausted": 16
-      },
-      "h50": 48.43615325495788,
+      "accuracy": 1.0,
+      "failure_modes": {},
+      "h50": null,
       "k_max": 4,
-      "mean_api_calls": 17.895833333333332,
-      "mean_cost_usd": 0.013883354166666667,
-      "mean_n_actions": 16.541666666666668,
-      "mean_rollbacks": 0.6666666666666666,
-      "mean_total_tokens": 49198.729166666664,
-      "mean_wall_time_s": 63.654380150396115,
-      "n_episodes": 48,
-      "p_hat": 0.9857913757501715,
-      "pass_1": 0.6666666666666666,
+      "mean_api_calls": 21.821428571428573,
+      "mean_cost_usd": 0.016810669642857143,
+      "mean_n_actions": 20.357142857142858,
+      "mean_rollbacks": 0.0,
+      "mean_total_tokens": 60698.03571428572,
+      "mean_wall_time_s": 79.77452285928614,
+      "n_episodes": 28,
+      "p_hat": 1.0,
+      "pass_1": 1.0,
       "pass_k": {
-        "1": 0.6666666666666666,
-        "2": 0.6666666666666666,
-        "3": 0.6666666666666666,
-        "4": 0.6666666666666666
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0,
+        "4": 1.0
       },
-      "pass_k_max": 0.6666666666666666,
+      "pass_k_max": 1.0,
       "s_by_bucket": {
-        "10": 0.6666666666666666,
-        "20": 0.6666666666666666,
-        "40": 0.6666666666666666,
-        "5": 0.6666666666666666
+        "10": 1.0,
+        "20": 1.0,
+        "40": 1.0,
+        "5": 1.0
       },
       "verifier_model_calls": 0
     },
     "k_max_comparable": true,
-    "n_paired_cells": 48,
+    "n_paired_cells": 28,
     "preregistered": true,
     "unpaired_episodes_excluded": {
-      "control_only": 12,
+      "control_only": 0,
       "intervention_only": 0
     },
     "variant": "pruned",
-    "warnings": [
-      "rollbacks occurred yet the treated arm used no more tokens than the control \u2014 retries should cost something, so token accounting is suspect"
-    ]
+    "warnings": []
   },
   "intervention_by_variant": {
     "localized": {
       "control": {
-        "R_Con": 0.887612499051371,
+        "R_Con": 0.9351138816801527,
         "R_Pred": 1.0,
-        "accuracy": 0.9583333333333334,
-        "failure_modes": {
-          "step_limit": 2
-        },
-        "h50": 1128.5403584755218,
+        "accuracy": 1.0,
+        "failure_modes": {},
+        "h50": null,
         "k_max": 4,
-        "mean_api_calls": 25.5625,
-        "mean_cost_usd": 0.028276625000000003,
-        "mean_n_actions": 23.5625,
+        "mean_api_calls": 21.5,
+        "mean_cost_usd": 0.017659846153846154,
+        "mean_n_actions": 19.5,
         "mean_rollbacks": 0.0,
-        "mean_total_tokens": 96053.47916666667,
-        "mean_wall_time_s": 99.36644962908395,
-        "n_episodes": 48,
-        "p_hat": 0.9993859906257325,
-        "pass_1": 0.9583333333333334,
+        "mean_total_tokens": 59730.25,
+        "mean_wall_time_s": 77.3459656563573,
+        "n_episodes": 28,
+        "p_hat": 1.0,
+        "pass_1": 1.0,
         "pass_k": {
-          "1": 0.9583333333333334,
-          "2": 0.9166666666666666,
-          "3": 0.875,
-          "4": 0.8333333333333334
+          "1": 1.0,
+          "2": 1.0,
+          "3": 1.0,
+          "4": 1.0
         },
-        "pass_k_max": 0.8333333333333334,
+        "pass_k_max": 1.0,
         "s_by_bucket": {
-          "10": 0.9166666666666666,
+          "10": 1.0,
           "20": 1.0,
           "40": 1.0,
-          "5": 0.9166666666666666
+          "5": 1.0
         },
         "verifier_model_calls": 0
       },
       "delta": {
-        "R_Con": 0.06218240439990774,
+        "R_Con": 0.014952642506047553,
         "R_Pred": 0.0,
-        "accuracy_points": -29.166666666666675,
-        "cost_multiple_api_calls": 0.6862265688671557,
-        "cost_multiple_tokens": 0.49270209065392606,
-        "cost_multiple_usd": 0.47751105521492276,
-        "h50": -1080.104205220564,
-        "p_hat": -0.013594614875561017,
-        "pass_1_points": -29.166666666666675,
-        "pass_k_max_points": -16.666666666666675
+        "accuracy_points": 0.0,
+        "cost_multiple_api_calls": 0.9833887043189369,
+        "cost_multiple_tokens": 0.9606450906964465,
+        "cost_multiple_usd": 0.9083575936843127,
+        "h50": null,
+        "p_hat": 0.0,
+        "pass_1_points": 0.0,
+        "pass_k_max_points": 0.0
       },
       "intervention": {
-        "R_Con": 0.9497949034512787,
+        "R_Con": 0.9500665241862003,
         "R_Pred": 1.0,
-        "accuracy": 0.6666666666666666,
-        "failure_modes": {
-          "verifier_exhausted": 16
-        },
-        "h50": 48.43615325495788,
+        "accuracy": 1.0,
+        "failure_modes": {},
+        "h50": null,
         "k_max": 4,
-        "mean_api_calls": 17.541666666666668,
-        "mean_cost_usd": 0.013502401041666667,
-        "mean_n_actions": 16.5,
-        "mean_rollbacks": 0.7083333333333334,
-        "mean_total_tokens": 47325.75,
-        "mean_wall_time_s": 59.28863453506316,
-        "n_episodes": 48,
-        "p_hat": 0.9857913757501715,
-        "pass_1": 0.6666666666666666,
+        "mean_api_calls": 21.142857142857142,
+        "mean_cost_usd": 0.016041455357142857,
+        "mean_n_actions": 20.214285714285715,
+        "mean_rollbacks": 0.0,
+        "mean_total_tokens": 57379.57142857143,
+        "mean_wall_time_s": 71.1928708929294,
+        "n_episodes": 28,
+        "p_hat": 1.0,
+        "pass_1": 1.0,
         "pass_k": {
-          "1": 0.6666666666666666,
-          "2": 0.6666666666666666,
-          "3": 0.6666666666666666,
-          "4": 0.6666666666666666
+          "1": 1.0,
+          "2": 1.0,
+          "3": 1.0,
+          "4": 1.0
         },
-        "pass_k_max": 0.6666666666666666,
+        "pass_k_max": 1.0,
         "s_by_bucket": {
-          "10": 0.6666666666666666,
-          "20": 0.6666666666666666,
-          "40": 0.6666666666666666,
-          "5": 0.6666666666666666
+          "10": 1.0,
+          "20": 1.0,
+          "40": 1.0,
+          "5": 1.0
         },
         "verifier_model_calls": 0
       },
       "k_max_comparable": true,
-      "n_paired_cells": 48,
+      "n_paired_cells": 28,
       "preregistered": false,
       "unpaired_episodes_excluded": {
-        "control_only": 12,
+        "control_only": 0,
         "intervention_only": 0
       },
       "variant": "localized",
-      "warnings": [
-        "rollbacks occurred yet the treated arm used no more tokens than the control \u2014 retries should cost something, so token accounting is suspect"
-      ]
+      "warnings": []
     },
     "pruned": {
       "control": {
-        "R_Con": 0.887612499051371,
+        "R_Con": 0.9351138816801527,
         "R_Pred": 1.0,
-        "accuracy": 0.9583333333333334,
-        "failure_modes": {
-          "step_limit": 2
-        },
-        "h50": 1128.5403584755218,
+        "accuracy": 1.0,
+        "failure_modes": {},
+        "h50": null,
         "k_max": 4,
-        "mean_api_calls": 25.5625,
-        "mean_cost_usd": 0.028276625000000003,
-        "mean_n_actions": 23.5625,
+        "mean_api_calls": 21.5,
+        "mean_cost_usd": 0.017659846153846154,
+        "mean_n_actions": 19.5,
         "mean_rollbacks": 0.0,
-        "mean_total_tokens": 96053.47916666667,
-        "mean_wall_time_s": 99.36644962908395,
-        "n_episodes": 48,
-        "p_hat": 0.9993859906257325,
-        "pass_1": 0.9583333333333334,
+        "mean_total_tokens": 59730.25,
+        "mean_wall_time_s": 77.3459656563573,
+        "n_episodes": 28,
+        "p_hat": 1.0,
+        "pass_1": 1.0,
         "pass_k": {
-          "1": 0.9583333333333334,
-          "2": 0.9166666666666666,
-          "3": 0.875,
-          "4": 0.8333333333333334
+          "1": 1.0,
+          "2": 1.0,
+          "3": 1.0,
+          "4": 1.0
         },
-        "pass_k_max": 0.8333333333333334,
+        "pass_k_max": 1.0,
         "s_by_bucket": {
-          "10": 0.9166666666666666,
+          "10": 1.0,
           "20": 1.0,
           "40": 1.0,
-          "5": 0.9166666666666666
+          "5": 1.0
         },
         "verifier_model_calls": 0
       },
       "delta": {
-        "R_Con": 0.07661864700140608,
+        "R_Con": 0.022149310798216915,
         "R_Pred": 0.0,
-        "accuracy_points": -29.166666666666675,
-        "cost_multiple_api_calls": 0.700081499592502,
-        "cost_multiple_tokens": 0.5122014277202782,
-        "cost_multiple_usd": 0.49098342417691876,
-        "h50": -1080.104205220564,
-        "p_hat": -0.013594614875561017,
-        "pass_1_points": -29.166666666666675,
-        "pass_k_max_points": -16.666666666666675
+        "accuracy_points": 0.0,
+        "cost_multiple_api_calls": 1.014950166112957,
+        "cost_multiple_tokens": 1.0162026061214497,
+        "cost_multiple_usd": 0.9519148409566371,
+        "h50": null,
+        "p_hat": 0.0,
+        "pass_1_points": 0.0,
+        "pass_k_max_points": 0.0
       },
       "intervention": {
-        "R_Con": 0.964231146052777,
+        "R_Con": 0.9572631924783697,
         "R_Pred": 1.0,
-        "accuracy": 0.6666666666666666,
-        "failure_modes": {
-          "verifier_exhausted": 16
-        },
-        "h50": 48.43615325495788,
+        "accuracy": 1.0,
+        "failure_modes": {},
+        "h50": null,
         "k_max": 4,
-        "mean_api_calls": 17.895833333333332,
-        "mean_cost_usd": 0.013883354166666667,
-        "mean_n_actions": 16.541666666666668,
-        "mean_rollbacks": 0.6666666666666666,
-        "mean_total_tokens": 49198.729166666664,
-        "mean_wall_time_s": 63.654380150396115,
-        "n_episodes": 48,
-        "p_hat": 0.9857913757501715,
-        "pass_1": 0.6666666666666666,
+        "mean_api_calls": 21.821428571428573,
+        "mean_cost_usd": 0.016810669642857143,
+        "mean_n_actions": 20.357142857142858,
+        "mean_rollbacks": 0.0,
+        "mean_total_tokens": 60698.03571428572,
+        "mean_wall_time_s": 79.77452285928614,
+        "n_episodes": 28,
+        "p_hat": 1.0,
+        "pass_1": 1.0,
         "pass_k": {
-          "1": 0.6666666666666666,
-          "2": 0.6666666666666666,
-          "3": 0.6666666666666666,
-          "4": 0.6666666666666666
+          "1": 1.0,
+          "2": 1.0,
+          "3": 1.0,
+          "4": 1.0
         },
-        "pass_k_max": 0.6666666666666666,
+        "pass_k_max": 1.0,
         "s_by_bucket": {
-          "10": 0.6666666666666666,
-          "20": 0.6666666666666666,
-          "40": 0.6666666666666666,
-          "5": 0.6666666666666666
+          "10": 1.0,
+          "20": 1.0,
+          "40": 1.0,
+          "5": 1.0
         },
         "verifier_model_calls": 0
       },
       "k_max_comparable": true,
-      "n_paired_cells": 48,
+      "n_paired_cells": 28,
       "preregistered": true,
       "unpaired_episodes_excluded": {
-        "control_only": 12,
+        "control_only": 0,
         "intervention_only": 0
       },
       "variant": "pruned",
-      "warnings": [
-        "rollbacks occurred yet the treated arm used no more tokens than the control \u2014 retries should cost something, so token accounting is suspect"
-      ]
+      "warnings": []
     }
   },
   "langsmith_projects": [],
-  "n_baseline_episodes": 48,
-  "n_episodes": 156,
+  "n_baseline_episodes": 28,
+  "n_episodes": 84,
   "pass_k": {
-    "1": 0.9583333333333334,
-    "2": 0.9166666666666666,
-    "3": 0.875,
-    "4": 0.8333333333333334
+    "1": 1.0,
+    "2": 1.0,
+    "3": 1.0,
+    "4": 1.0
   },
   "pass_k_by_bucket": {
     "10": {
-      "1": 0.9166666666666666,
-      "2": 0.8333333333333334,
-      "3": 0.75,
-      "4": 0.6666666666666666
+      "1": 1.0,
+      "2": 1.0,
+      "3": 1.0,
+      "4": 1.0
     },
     "20": {
       "1": 1.0,
@@ -384,33 +367,26 @@
       "4": 1.0
     },
     "5": {
-      "1": 0.9166666666666666,
-      "2": 0.8333333333333334,
-      "3": 0.75,
-      "4": 0.6666666666666666
+      "1": 1.0,
+      "2": 1.0,
+      "3": 1.0,
+      "4": 1.0
     }
   },
   "predictability": {
-    "P_auroc": 1.0,
+    "P_auroc": null,
     "P_brier": 1.0,
     "P_cal": 1.0,
     "R_Pred": 1.0,
-    "n_scored": 47,
-    "n_unscored": 1
+    "n_scored": 28,
+    "n_unscored": 0
   },
   "robustness": {
-    "R_Rob": 1.0,
+    "R_Rob": null,
     "R_fault": null,
     "R_fault_detail": null,
-    "R_prompt": 1.0,
-    "R_prompt_detail": {
-      "acc_baseline": 0.8333333333333334,
-      "acc_perturbed": 0.8333333333333334,
-      "n_baseline": 12,
-      "n_perturbed": 12,
-      "n_tasks": 3,
-      "ratio": 1.0
-    },
+    "R_prompt": null,
+    "R_prompt_detail": null,
     "R_struct": null,
     "R_struct_detail": null
   }
