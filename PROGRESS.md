@@ -720,3 +720,21 @@ It converts individual *runs* and never a whole *task*. `pass^k` requires every 
 Worth being clear about what it is **not** evidence of: the localized arm is still far below control (−18.8 points of accuracy), so this is a comparison between two ways of losing, not a win. And it rests on 5 fewer failures out of 48 episodes across 12 tasks — the *direction* is supported by the per-task counts, the magnitude is not tightly estimated. It remains a declared post-hoc arm and is reported beside the pre-registered one, never instead of it.
 
 **A collapse does exist in this dataset — just not where it was expected.** The baseline shows none (1.000 flat across k and every bucket), but the localized arm falls 0.812 → 0.667 across k=1..4, a 14.5-point collapse, and the pruned arm falls 4.1. So the harness *can* measure the phenomenon and does; what it has established is that this agent on this suite only becomes unreliable once the intervention makes it so. That is a legitimate finding and it is also a warning about the study's headline: a `pass^k` collapse measured only in a treated arm is a property of the treatment, not of the agent.
+
+## Sitting close: the unreliability is in the wording, not the horizon (2026-08-01)
+
+The sitting ended cleanly on quota — 70 episodes, 1,365 model calls, all three pools drained, `STOPPED: daily provider quota exhausted` with no partial episode written. 86 remain (`prompt` 38, `fault` 48). The attempt ledger added on 2026-07-31 earned its place: three discarded attempts, 5m42s, 50 calls, each named with its work item and cause. Routine, and now visible as routine.
+
+**First real robustness signal.** With 10 of 48 `prompt` episodes in:
+
+```
+R_prompt = 0.800     acc_baseline 1.000 -> acc_perturbed 0.800   (3 tasks, 12 vs 10 episodes)
+```
+
+`pipeline-b05-t1` passes **4/4 on the canonical wording and 2/4 on the committed paraphrases**, both failures `step_limit` at 12 actions against a 5-step task. Same task, same seeds, same agent; only the sentence changed.
+
+That reframes the null result from earlier today. This agent is not unreliable *under repetition* (C_out = 1.000) and not unreliable *with horizon* (s(B) = 1.000 from 5 to 40 steps) — but it is measurably unreliable *under rewording*. The reliability profile is doing exactly what a 12-slot profile is for: three dimensions disagreeing, and only one of them showing the weakness. A study reporting a single scalar would have averaged this away in either direction.
+
+Treat the number as preliminary — 10 episodes over 3 tasks, and the paraphrase set is `pipeline`-heavy so far. `R_fault` is still `null` and is the arm most likely to move things, since 15% transient tool failures attack the same error-recovery behaviour the intervention arms already showed this agent depends on.
+
+Resume with `uv run arh campaign --config smoke --yes`. Note for the next sitting: the previous run left `results/raw/episodes.jsonl.lock` behind after being killed mid-flight, and the next campaign refused to start until the PID in it was checked and the file removed. The refusal is correct behaviour; the lock is not self-healing after a `SIGKILL`.

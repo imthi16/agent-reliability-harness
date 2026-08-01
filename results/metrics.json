@@ -1,5 +1,5 @@
 {
-  "R": 0.8411345875457963,
+  "R": 0.907801254212463,
   "conditions": {
     "agent_models": [
       "gemini-3.1-flash-lite"
@@ -29,10 +29,10 @@
   "dimensions": {
     "R_Con": 0.9234037626373888,
     "R_Pred": 1.0,
-    "R_Rob": 0.6
+    "R_Rob": 0.8
   },
-  "generated_at": "2026-08-01T09:59:58.566304+00:00",
-  "git_sha": "a58dc6f",
+  "generated_at": "2026-08-01T10:10:36.212839+00:00",
+  "git_sha": "85d3e95",
   "headline": {
     "delta_points": 0.0,
     "h50": null,
@@ -165,7 +165,7 @@
     "n_paired_cells": 48,
     "preregistered": true,
     "unpaired_episodes_excluded": {
-      "control_only": 5,
+      "control_only": 10,
       "intervention_only": 0
     },
     "variant": "pruned",
@@ -259,7 +259,7 @@
       "n_paired_cells": 48,
       "preregistered": false,
       "unpaired_episodes_excluded": {
-        "control_only": 5,
+        "control_only": 10,
         "intervention_only": 0
       },
       "variant": "localized",
@@ -352,7 +352,7 @@
       "n_paired_cells": 48,
       "preregistered": true,
       "unpaired_episodes_excluded": {
-        "control_only": 5,
+        "control_only": 10,
         "intervention_only": 0
       },
       "variant": "pruned",
@@ -363,7 +363,7 @@
   },
   "langsmith_projects": [],
   "n_baseline_episodes": 48,
-  "n_episodes": 149,
+  "n_episodes": 154,
   "pass_k": {
     "1": 1.0,
     "2": 1.0,
@@ -408,17 +408,17 @@
     "n_unscored": 0
   },
   "robustness": {
-    "R_Rob": 0.6,
+    "R_Rob": 0.8,
     "R_fault": null,
     "R_fault_detail": null,
-    "R_prompt": 0.6,
+    "R_prompt": 0.8,
     "R_prompt_detail": {
       "acc_baseline": 1.0,
-      "acc_perturbed": 0.6,
-      "n_baseline": 8,
-      "n_perturbed": 5,
-      "n_tasks": 2,
-      "ratio": 0.6
+      "acc_perturbed": 0.8,
+      "n_baseline": 12,
+      "n_perturbed": 10,
+      "n_tasks": 3,
+      "ratio": 0.8
     },
     "R_struct": null,
     "R_struct_detail": null
