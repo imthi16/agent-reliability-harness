@@ -619,3 +619,43 @@ Fixed while here: `predictability_profile` iterated `records` twice after `_pair
 Two things this does **not** claim. It is not evidence the agent is well calibrated — the live behaviour is a saturated 0-or-100 answer, which `test_constant_confidence_is_visible_as_degenerate_auroc` already pins as scoring a respectable Brier while discriminating nothing. And it is not a reason to prefer harder tasks in order to manufacture negatives; the class balance is an observation about what the campaign can currently evidence, not a target.
 
 `uv run pytest -q` → **263 passed** (2 new).
+
+## Baseline re-collected: the collapse was the harness, and there is no decay left to see (2026-08-01)
+
+The baseline arm is complete again under the corrected argument-error semantics — 48/48 episodes, 12 tasks × K=4, same seeds, same model, same temperature. The result:
+
+```
+pass^1 = 1.000  ->  pass^4 = 1.000   (0.0 pts)
+s(B):  B=5 1.000   B=10 1.000   B=20 1.000   B=40 1.000
+p_hat = 1.000    H50 = null (no decay, so no half-life)
+C_out = 1.000    outcome-variance across the K repeats is exactly zero
+```
+
+**Every episode passed.** The previously reported headline — `pass^1 = 0.958 → pass^4 = 0.833`, `p̂ = 0.9994`, `H50 = 1128 steps` — was produced entirely by the misleading `invalid arguments` message. Both baseline failures behind that 12.5-point drop were `step_limit` episodes on `pipeline-b05-t1` and `pipeline-b10-t1`, where the agent burned its step budget acting on a false diagnosis. Given an accurate one it solves the same tasks in 7–8 and 13–15 actions. The harness was measuring its own defect and reporting it as agent unreliability.
+
+**Phase 4's completion criterion is therefore not met, and cannot be met by this configuration.** CLAUDE.md requires "the headline collapse number exists". It does not exist, because the collapse does not: `gemini-3.1-flash-lite` at `THINKING_LEVEL=low` solves the smoke suite perfectly at every horizon from 5 to 40 dependent steps. Recording that plainly rather than hunting for a configuration that produces a prettier number — a null result reached honestly is the Phase 4 deliverable now, and CLAUDE.md's rule against fabricating a metric applies with most force when the missing number is the headline one.
+
+**What did not saturate is the interesting part.** Outcome consistency is perfect while the other consistency slots are not:
+
+| slot | value | what it says |
+|---|---|---|
+| `C_out` | 1.000 | identical outcomes across the K repeats |
+| `C_traj_d` | 0.940 | action-frequency distributions differ between runs |
+| `C_traj_s` | 0.899 | tool *sequences* differ more than their frequencies do |
+| `C_res` | 0.851 | cost / wall time / api_calls / n_actions / error_count vary most of all |
+
+The agent reaches the same correct end state by measurably different paths at measurably different cost. So consistency is not one property that degrades together: **outcome consistency saturates while trajectory and resource consistency do not**, and an evaluation reporting only pass rates would call this agent perfectly reliable at B=40 while its cost per episode still varies by ~15%. That is a real finding about the metric profile, it is fully evidenced by 48 episodes, and it does not depend on the collapse existing.
+
+**Why the horizon cannot simply be extended.** The obvious response — push past B=40 until decay appears — is bounded by env seeding, not by the task templates. A bucket-B task chains `B//5` segments and `suite_pipeline._build_one` draws one distinct source dataset per segment via `rng.sample(sorted(sources), n_segments)`, while `PipelineEnv` seeds 10 sources. Measured: **B=50 builds, B=60 raises `Sample larger than population`** (B=45 fails separately on threshold viability). So the reachable extension without touching the environment is 40 → 50, which is not enough to reveal a half-life in an agent showing no decay at all across an 8× horizon range.
+
+Going meaningfully longer means seeding more sources, and CLAUDE.md is explicit that changing env seeding rewrites the expected state of every task — invalidating all three domains and every episode, not just the pipeline ones. That is a study-design decision with a full re-collection attached, so it is recorded here for a human rather than taken.
+
+**Cheaper stressors, in the order they should be tried:**
+
+1. **The `fault` arm, already queued** — 15% transient tool failures, 48 episodes, no design change and no extra quota beyond what the campaign already projects. If anything in the current plan produces failures, this is it.
+2. **`THINKING_LEVEL`** — already `low`, and config.py's own comment names it the knob that "suppresses the pass^k collapse the harness exists to measure". Lowering it further is a declared experimental condition, not tuning.
+3. **The `full` config** — 36 tasks including variants 2 and 3, which have never been run and are not known to be as easy as variant 1.
+
+Note the ordering deliberately puts the zero-cost, already-planned arm first. None of these should be reached for in order to manufacture a collapse; the point of running them is that the null result is only interesting if it survives a genuine attempt to break it.
+
+**Predictability is now unevidenced rather than perfect.** With zero failures in the baseline, `P_auroc` correctly returns `null` (nothing to discriminate) and `P_brier = 1.000` rests on no negatives at all — which the class-balance caveat added earlier this session states in the headline. `R_Rob` stays `null` pending the perturbation arms.

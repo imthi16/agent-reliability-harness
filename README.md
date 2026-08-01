@@ -28,8 +28,9 @@ any of it.
 
 - **pass^1 = 1.000** → **pass^4 = 1.000**  (**-0.0 pts**)
 - effective per-step success **p̂ = 1.000** → **H50 = null steps**
-- overall **R = 0.968**  R_Con = 0.935  R_Pred = 1.000  R_Rob = null
-- computed from **28 baseline episodes** (84 total), models: gemini-3.1-flash-lite
+- overall **R = 0.962**  R_Con = 0.923  R_Pred = 1.000  R_Rob = null
+- computed from **48 baseline episodes** (116 total), models: gemini-3.1-flash-lite
+- ⚠️ predictability rests on **0 failed** and **48 passed** scored episodes: `P_brier` / `P_cal` / `P_auroc` all measure telling the two apart, so with a minority class this thin they are **unevidenced, not high**.
 - incomplete: R_Rob: not computable from the episodes present
 
 ## Reliability metric profile
@@ -37,9 +38,9 @@ any of it.
 | dimension | metric | value | definition |
 |---|---|---|---|
 | Consistency | `C_out` | 1.000 | outcome agreement across the K repeats |
-| Consistency | `C_traj_d` | 0.936 | 1 − mean Jensen–Shannon distance between action-frequency distributions |
-| Consistency | `C_traj_s` | 0.891 | 1 − normalised Levenshtein distance between tool sequences |
-| Consistency | `C_res` | 0.892 | exp(−mean CV) over cost, wall time, api_calls, n_actions, error_count |
+| Consistency | `C_traj_d` | 0.940 | 1 − mean Jensen–Shannon distance between action-frequency distributions |
+| Consistency | `C_traj_s` | 0.899 | 1 − normalised Levenshtein distance between tool sequences |
+| Consistency | `C_res` | 0.851 | exp(−mean CV) over cost, wall time, api_calls, n_actions, error_count |
 | Consistency | `C_conf` | 1.000 | exp(−CV of confidence) — reported, excluded from R_Con per HAL |
 | Predictability | `P_brier` | 1.000 | 1 − mean squared error of self-reported confidence |
 | Predictability | `P_cal` | 1.000 | 1 − ECE over 10 equal-width confidence bins |
@@ -47,10 +48,10 @@ any of it.
 | Robustness | `R_prompt` | null | accuracy retained under the committed instruction paraphrases |
 | Robustness | `R_fault` | null | accuracy retained under 15% transient tool faults |
 | Robustness | `R_struct` | null | accuracy retained with observations rendered as YAML (stretch) |
-| **Consistency** | **`R_Con`** | **0.935** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
+| **Consistency** | **`R_Con`** | **0.923** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
 | **Predictability** | **`R_Pred`** | **1.000** | `P_brier` |
 | **Robustness** | **`R_Rob`** | **null** | `mean(R_prompt, R_fault [, R_struct])` |
-| **Overall** | **`R`** | **0.968** | `(R_Con + R_Pred + R_Rob) / 3` |
+| **Overall** | **`R`** | **0.962** | `(R_Con + R_Pred + R_Rob) / 3` |
 
 ## pass^k curve
 
@@ -74,23 +75,25 @@ any of it.
 
 | metric | control | intervention | delta |
 |---|---|---|---|
-| pass^1 | 1.000 | 1.000 | 0.0 pts |
-| pass^4 | 1.000 | 1.000 | 0.0 pts |
-| accuracy | 1.000 | 1.000 | 0.0 pts |
-| p̂ | 1.000 | 1.000 | 0.000 |
-| H50 (steps) | null | null | null |
-| R_Con | 0.935 | 0.957 | 0.022 |
+| pass^1 | 1.000 | 0.750 | -25.0 pts |
+| pass^4 | 1.000 | 0.700 | -30.0 pts |
+| accuracy | 1.000 | 0.750 | -25.0 pts |
+| p̂ | 1.000 | 0.994 | -0.006 |
+| H50 (steps) | null | 123.2 | null |
+| R_Con | 0.925 | 0.890 | -0.035 |
 | R_Pred | 1.000 | 1.000 | 0.000 |
-| mean tokens/episode | 59730 | 60698 | 1.02x |
-| mean actions/episode | 19.5 | 20.4 |  |
-| rollbacks/episode | 0.000 | 0.000 |  |
-Paired on 28 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 0 control-only, 0 intervention-only.
+| mean tokens/episode | 60844 | 46723 | 0.77x |
+| mean actions/episode | 18.2 | 16.1 |  |
+| rollbacks/episode | 0.000 | 0.700 |  |
+Paired on 40 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 8 control-only, 0 intervention-only.
 
-Failure modes — control: `{}`; intervention: `{}`
+Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 10}`
+
+⚠️ **rollbacks occurred yet the treated arm used no more tokens than the control — retries should cost something, so token accounting is suspect**
 
 ---
 
-_Generated from `results/metrics.json` (git `b74fcc1`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `7dac1e6`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 
