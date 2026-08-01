@@ -221,6 +221,11 @@ def intervention_table(metrics: dict) -> str:
         ["mean actions/episode", fmt(before.get("mean_n_actions"), 1),
          fmt(after.get("mean_n_actions"), 1), ""],
         ["rollbacks/episode", "0.000", fmt(after.get("mean_rollbacks")), ""],
+        # The row above averages over whatever episodes each arm produced, so an
+        # arm that quits early looks cheap. This one holds the population fixed.
+        [f"tokens/episode, cells both completed "
+         f"(n={delta.get('n_cells_completed_by_both', 0)})", "", "",
+         fmt(delta.get("cost_multiple_tokens_completed"), 2) + "x"],
     ]
     table = _table(["metric", "control", "intervention", "delta"], rows)
 

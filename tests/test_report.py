@@ -316,10 +316,61 @@ def test_no_warning_when_the_gain_came_with_rollbacks():
 
 def test_rollbacks_that_cost_nothing_are_flagged():
     """Retries have to show up in the token bill; if they do not, the accounting
-    that produced the cost multiple is wrong."""
+    that produced the cost multiple is wrong.
+
+    Both arms run the same number of actions here, so there is no shorter-episode
+    explanation available and the accounting really is the suspect.
+    """
     c = _arm_pair(gain=1, rollbacks=3, tokens_after=100)   # identical tokens
     assert c["delta"]["cost_multiple_tokens"] == pytest.approx(1.0)
     assert any("no more tokens" in w for w in c["warnings"])
+
+
+def test_a_cheaper_treated_arm_that_merely_died_early_is_not_called_cheaper():
+    """The confound this guard exists for, measured live on 2026-08-01.
+
+    14 of 48 treated episodes ended at `verifier_exhausted` around step 2, so the
+    treated mean fell to 0.63x the control's tokens and the pre-registered
+    intervention read as a third *cheaper* than doing nothing. It is not cheaper;
+    it is quitting sooner. Over the cells both arms actually completed it costs
+    0.99x — same denominator, opposite conclusion — so the like-for-like ratio is
+    reported beside the headline one and the warning names the real cause.
+    """
+    from arh.metrics.aggregate import compare_arms
+    from arh.runner.record import EpisodeRecord
+
+    def rec(k, *, success, intervention, actions, tokens, **kw):
+        return EpisodeRecord(
+            episode_id=f"t1|k{k}|{'iv' if intervention else 'base'}", task_id="t1",
+            domain="pipeline", bucket=5, variant=1, seed=1, k_index=k, temperature=0.7,
+            success=success, intervention=intervention, input_tokens=tokens,
+            output_tokens=0, n_actions=actions, **kw)
+
+    # Control completes all four. Treated wins two at parity and quits early on two.
+    control = [rec(k, success=True, intervention=False, actions=20, tokens=1000)
+               for k in range(4)]
+    treated = [rec(0, success=True, intervention=True, actions=20, tokens=1000,
+                   n_rollbacks=1),
+               rec(1, success=True, intervention=True, actions=20, tokens=1000,
+                   n_rollbacks=1),
+               rec(2, success=False, intervention=True, actions=2, tokens=100,
+                   n_rollbacks=2, failure_mode="verifier_exhausted"),
+               rec(3, success=False, intervention=True, actions=2, tokens=100,
+                   n_rollbacks=2, failure_mode="verifier_exhausted")]
+
+    c = compare_arms(control + treated)
+    delta = c["delta"]
+
+    # The naive ratio says "cheaper"...
+    assert delta["cost_multiple_tokens"] < 1.0
+    # ...while the like-for-like ratio over completed cells says "the same".
+    assert delta["n_cells_completed_by_both"] == 2
+    assert delta["cost_multiple_tokens_completed"] == pytest.approx(1.0)
+
+    # And the warning must attribute it to shorter episodes, not to bad accounting.
+    warning = next(w for w in c["warnings"] if "0.55x" in w or "ended sooner" in w)
+    assert "ended sooner" in warning
+    assert "no more tokens" not in warning
 
 
 def test_warnings_reach_the_markdown_table():

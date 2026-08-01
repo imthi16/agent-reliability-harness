@@ -30,8 +30,8 @@
     "R_Pred": 1.0,
     "R_Rob": null
   },
-  "generated_at": "2026-08-01T09:19:59.108712+00:00",
-  "git_sha": "7dac1e6",
+  "generated_at": "2026-08-01T09:40:30.774870+00:00",
+  "git_sha": "9fc14bf",
   "headline": {
     "delta_points": 0.0,
     "h50": null,
@@ -83,19 +83,19 @@
   ],
   "intervention": {
     "control": {
-      "R_Con": 0.9245929517550459,
+      "R_Con": 0.9234037626373888,
       "R_Pred": 1.0,
       "accuracy": 1.0,
       "failure_modes": {},
       "h50": null,
       "k_max": 4,
-      "mean_api_calls": 20.175,
-      "mean_cost_usd": 0.018268361842105264,
-      "mean_n_actions": 18.175,
+      "mean_api_calls": 24.041666666666668,
+      "mean_cost_usd": 0.02398557065217391,
+      "mean_n_actions": 22.041666666666668,
       "mean_rollbacks": 0.0,
-      "mean_total_tokens": 60844.35,
-      "mean_wall_time_s": 70.90090604172511,
-      "n_episodes": 40,
+      "mean_total_tokens": 81837.14583333333,
+      "mean_wall_time_s": 84.73500661860425,
+      "n_episodes": 48,
       "p_hat": 1.0,
       "pass_1": 1.0,
       "pass_k": {
@@ -114,85 +114,88 @@
       "verifier_model_calls": 0
     },
     "delta": {
-      "R_Con": -0.034711552876653395,
+      "R_Con": -0.03315909518235127,
       "R_Pred": 0.0,
-      "accuracy_points": -25.0,
-      "cost_multiple_api_calls": 0.8661710037174721,
-      "cost_multiple_tokens": 0.767910249678072,
-      "cost_multiple_usd": 0.7359752678541523,
+      "accuracy_points": -29.166666666666664,
+      "cost_multiple_api_calls": 0.7764298093587522,
+      "cost_multiple_api_calls_completed": 1.0024783147459728,
+      "cost_multiple_tokens": 0.632469006662877,
+      "cost_multiple_tokens_completed": 0.9898106966879882,
+      "cost_multiple_usd": 0.6255245171179684,
+      "cost_multiple_usd_completed": 0.9375436062332904,
       "h50": null,
-      "p_hat": -0.005612353109341162,
-      "pass_1_points": -25.0,
-      "pass_k_max_points": -30.000000000000004
+      "n_cells_completed_by_both": 34,
+      "p_hat": -0.01317291354724981,
+      "pass_1_points": -29.166666666666664,
+      "pass_k_max_points": -33.333333333333336
     },
     "intervention": {
-      "R_Con": 0.8898813988783925,
+      "R_Con": 0.8902446674550375,
       "R_Pred": 1.0,
-      "accuracy": 0.75,
+      "accuracy": 0.7083333333333334,
       "failure_modes": {
-        "verifier_exhausted": 10
+        "verifier_exhausted": 14
       },
-      "h50": 123.15694489954743,
+      "h50": 52.2717851551481,
       "k_max": 4,
-      "mean_api_calls": 17.475,
-      "mean_cost_usd": 0.013445062499999999,
-      "mean_n_actions": 16.1,
-      "mean_rollbacks": 0.7,
-      "mean_total_tokens": 46723.0,
-      "mean_wall_time_s": 62.56882336092529,
-      "n_episodes": 40,
-      "p_hat": 0.9943876468906588,
-      "pass_1": 0.75,
+      "mean_api_calls": 18.666666666666668,
+      "mean_cost_usd": 0.0150035625,
+      "mean_n_actions": 17.270833333333332,
+      "mean_rollbacks": 0.875,
+      "mean_total_tokens": 51759.458333333336,
+      "mean_wall_time_s": 66.45550623908358,
+      "n_episodes": 48,
+      "p_hat": 0.9868270864527502,
+      "pass_1": 0.7083333333333334,
       "pass_k": {
-        "1": 0.75,
-        "2": 0.7166666666666667,
-        "3": 0.7,
-        "4": 0.7
+        "1": 0.7083333333333334,
+        "2": 0.6805555555555555,
+        "3": 0.6666666666666666,
+        "4": 0.6666666666666666
       },
-      "pass_k_max": 0.7,
+      "pass_k_max": 0.6666666666666666,
       "s_by_bucket": {
         "10": 0.8333333333333334,
         "20": 0.6666666666666666,
-        "40": 1.0,
+        "40": 0.6666666666666666,
         "5": 0.6666666666666666
       },
       "verifier_model_calls": 0
     },
     "k_max_comparable": true,
-    "n_paired_cells": 40,
+    "n_paired_cells": 48,
     "preregistered": true,
     "unpaired_episodes_excluded": {
-      "control_only": 8,
+      "control_only": 0,
       "intervention_only": 0
     },
     "variant": "pruned",
     "warnings": [
-      "rollbacks occurred yet the treated arm used no more tokens than the control \u2014 retries should cost something, so token accounting is suspect"
+      "the treated arm used 0.63x the control's tokens, but also only 17.3 actions per episode against 22.0 \u2014 its episodes ended sooner, so this must not be read as the intervention being cheaper; over the 34 cells both arms completed it is 0.99x"
     ]
   },
   "intervention_by_variant": {
     "localized": {
       "control": {
-        "R_Con": 0.9351138816801527,
+        "R_Con": 0.923771756040763,
         "R_Pred": 1.0,
         "accuracy": 1.0,
         "failure_modes": {},
         "h50": null,
-        "k_max": 4,
-        "mean_api_calls": 21.5,
-        "mean_cost_usd": 0.017659846153846154,
-        "mean_n_actions": 19.5,
+        "k_max": 3,
+        "mean_api_calls": 20.076923076923077,
+        "mean_cost_usd": 0.01806443918918919,
+        "mean_n_actions": 18.076923076923077,
         "mean_rollbacks": 0.0,
-        "mean_total_tokens": 59730.25,
-        "mean_wall_time_s": 77.3459656563573,
-        "n_episodes": 28,
+        "mean_total_tokens": 60129.8717948718,
+        "mean_wall_time_s": 70.6708709654873,
+        "n_episodes": 39,
         "p_hat": 1.0,
         "pass_1": 1.0,
         "pass_k": {
           "1": 1.0,
           "2": 1.0,
-          "3": 1.0,
-          "4": 1.0
+          "3": 1.0
         },
         "pass_k_max": 1.0,
         "s_by_bucket": {
@@ -204,151 +207,162 @@
         "verifier_model_calls": 0
       },
       "delta": {
-        "R_Con": 0.014952642506047553,
+        "R_Con": -0.10350861303430814,
         "R_Pred": 0.0,
-        "accuracy_points": 0.0,
-        "cost_multiple_api_calls": 0.9833887043189369,
-        "cost_multiple_tokens": 0.9606450906964465,
-        "cost_multiple_usd": 0.9083575936843127,
+        "accuracy_points": -15.384615384615385,
+        "cost_multiple_api_calls": 0.9054916985951469,
+        "cost_multiple_api_calls_completed": 0.9783861671469739,
+        "cost_multiple_tokens": 0.7910207179758343,
+        "cost_multiple_tokens_completed": 0.8983829563460488,
+        "cost_multiple_usd": 0.7533305322806646,
+        "cost_multiple_usd_completed": 0.8543487165848371,
         "h50": null,
-        "p_hat": 0.0,
-        "pass_1_points": 0.0,
-        "pass_k_max_points": 0.0
-      },
-      "intervention": {
-        "R_Con": 0.9500665241862003,
-        "R_Pred": 1.0,
-        "accuracy": 1.0,
-        "failure_modes": {},
-        "h50": null,
-        "k_max": 4,
-        "mean_api_calls": 21.142857142857142,
-        "mean_cost_usd": 0.016041455357142857,
-        "mean_n_actions": 20.214285714285715,
-        "mean_rollbacks": 0.0,
-        "mean_total_tokens": 57379.57142857143,
-        "mean_wall_time_s": 71.1928708929294,
-        "n_episodes": 28,
-        "p_hat": 1.0,
-        "pass_1": 1.0,
-        "pass_k": {
-          "1": 1.0,
-          "2": 1.0,
-          "3": 1.0,
-          "4": 1.0
-        },
-        "pass_k_max": 1.0,
-        "s_by_bucket": {
-          "10": 1.0,
-          "20": 1.0,
-          "40": 1.0,
-          "5": 1.0
-        },
-        "verifier_model_calls": 0
-      },
-      "k_max_comparable": true,
-      "n_paired_cells": 28,
-      "preregistered": false,
-      "unpaired_episodes_excluded": {
-        "control_only": 20,
-        "intervention_only": 0
-      },
-      "variant": "localized",
-      "warnings": []
-    },
-    "pruned": {
-      "control": {
-        "R_Con": 0.9245929517550459,
-        "R_Pred": 1.0,
-        "accuracy": 1.0,
-        "failure_modes": {},
-        "h50": null,
-        "k_max": 4,
-        "mean_api_calls": 20.175,
-        "mean_cost_usd": 0.018268361842105264,
-        "mean_n_actions": 18.175,
-        "mean_rollbacks": 0.0,
-        "mean_total_tokens": 60844.35,
-        "mean_wall_time_s": 70.90090604172511,
-        "n_episodes": 40,
-        "p_hat": 1.0,
-        "pass_1": 1.0,
-        "pass_k": {
-          "1": 1.0,
-          "2": 1.0,
-          "3": 1.0,
-          "4": 1.0
-        },
-        "pass_k_max": 1.0,
-        "s_by_bucket": {
-          "10": 1.0,
-          "20": 1.0,
-          "40": 1.0,
-          "5": 1.0
-        },
-        "verifier_model_calls": 0
-      },
-      "delta": {
-        "R_Con": -0.034711552876653395,
-        "R_Pred": 0.0,
-        "accuracy_points": -25.0,
-        "cost_multiple_api_calls": 0.8661710037174721,
-        "cost_multiple_tokens": 0.767910249678072,
-        "cost_multiple_usd": 0.7359752678541523,
-        "h50": null,
-        "p_hat": -0.005612353109341162,
-        "pass_1_points": -25.0,
+        "n_cells_completed_by_both": 33,
+        "p_hat": -0.0026399382267177085,
+        "pass_1_points": -15.833333333333343,
         "pass_k_max_points": -30.000000000000004
       },
       "intervention": {
-        "R_Con": 0.8898813988783925,
+        "R_Con": 0.8202631430064549,
         "R_Pred": 1.0,
-        "accuracy": 0.75,
+        "accuracy": 0.8461538461538461,
         "failure_modes": {
-          "verifier_exhausted": 10
+          "verifier_exhausted": 6
         },
-        "h50": 123.15694489954743,
-        "k_max": 4,
-        "mean_api_calls": 17.475,
-        "mean_cost_usd": 0.013445062499999999,
-        "mean_n_actions": 16.1,
-        "mean_rollbacks": 0.7,
-        "mean_total_tokens": 46723.0,
-        "mean_wall_time_s": 62.56882336092529,
-        "n_episodes": 40,
-        "p_hat": 0.9943876468906588,
-        "pass_1": 0.75,
+        "h50": 262.21516760941444,
+        "k_max": 3,
+        "mean_api_calls": 18.17948717948718,
+        "mean_cost_usd": 0.01360849358974359,
+        "mean_n_actions": 17.102564102564102,
+        "mean_rollbacks": 0.5384615384615384,
+        "mean_total_tokens": 47563.97435897436,
+        "mean_wall_time_s": 61.31240301200057,
+        "n_episodes": 39,
+        "p_hat": 0.9973600617732823,
+        "pass_1": 0.8416666666666666,
         "pass_k": {
-          "1": 0.75,
-          "2": 0.7166666666666667,
-          "3": 0.7,
-          "4": 0.7
+          "1": 0.8416666666666666,
+          "2": 0.75,
+          "3": 0.7
         },
         "pass_k_max": 0.7,
         "s_by_bucket": {
           "10": 0.8333333333333334,
-          "20": 0.6666666666666666,
+          "20": 0.8888888888888888,
           "40": 1.0,
+          "5": 0.75
+        },
+        "verifier_model_calls": 0
+      },
+      "k_max_comparable": true,
+      "n_paired_cells": 39,
+      "preregistered": false,
+      "unpaired_episodes_excluded": {
+        "control_only": 9,
+        "intervention_only": 0
+      },
+      "variant": "localized",
+      "warnings": [
+        "the treated arm used 0.79x the control's tokens, but also only 17.1 actions per episode against 18.1 \u2014 its episodes ended sooner, so this must not be read as the intervention being cheaper; over the 33 cells both arms completed it is 0.90x"
+      ]
+    },
+    "pruned": {
+      "control": {
+        "R_Con": 0.9234037626373888,
+        "R_Pred": 1.0,
+        "accuracy": 1.0,
+        "failure_modes": {},
+        "h50": null,
+        "k_max": 4,
+        "mean_api_calls": 24.041666666666668,
+        "mean_cost_usd": 0.02398557065217391,
+        "mean_n_actions": 22.041666666666668,
+        "mean_rollbacks": 0.0,
+        "mean_total_tokens": 81837.14583333333,
+        "mean_wall_time_s": 84.73500661860425,
+        "n_episodes": 48,
+        "p_hat": 1.0,
+        "pass_1": 1.0,
+        "pass_k": {
+          "1": 1.0,
+          "2": 1.0,
+          "3": 1.0,
+          "4": 1.0
+        },
+        "pass_k_max": 1.0,
+        "s_by_bucket": {
+          "10": 1.0,
+          "20": 1.0,
+          "40": 1.0,
+          "5": 1.0
+        },
+        "verifier_model_calls": 0
+      },
+      "delta": {
+        "R_Con": -0.03315909518235127,
+        "R_Pred": 0.0,
+        "accuracy_points": -29.166666666666664,
+        "cost_multiple_api_calls": 0.7764298093587522,
+        "cost_multiple_api_calls_completed": 1.0024783147459728,
+        "cost_multiple_tokens": 0.632469006662877,
+        "cost_multiple_tokens_completed": 0.9898106966879882,
+        "cost_multiple_usd": 0.6255245171179684,
+        "cost_multiple_usd_completed": 0.9375436062332904,
+        "h50": null,
+        "n_cells_completed_by_both": 34,
+        "p_hat": -0.01317291354724981,
+        "pass_1_points": -29.166666666666664,
+        "pass_k_max_points": -33.333333333333336
+      },
+      "intervention": {
+        "R_Con": 0.8902446674550375,
+        "R_Pred": 1.0,
+        "accuracy": 0.7083333333333334,
+        "failure_modes": {
+          "verifier_exhausted": 14
+        },
+        "h50": 52.2717851551481,
+        "k_max": 4,
+        "mean_api_calls": 18.666666666666668,
+        "mean_cost_usd": 0.0150035625,
+        "mean_n_actions": 17.270833333333332,
+        "mean_rollbacks": 0.875,
+        "mean_total_tokens": 51759.458333333336,
+        "mean_wall_time_s": 66.45550623908358,
+        "n_episodes": 48,
+        "p_hat": 0.9868270864527502,
+        "pass_1": 0.7083333333333334,
+        "pass_k": {
+          "1": 0.7083333333333334,
+          "2": 0.6805555555555555,
+          "3": 0.6666666666666666,
+          "4": 0.6666666666666666
+        },
+        "pass_k_max": 0.6666666666666666,
+        "s_by_bucket": {
+          "10": 0.8333333333333334,
+          "20": 0.6666666666666666,
+          "40": 0.6666666666666666,
           "5": 0.6666666666666666
         },
         "verifier_model_calls": 0
       },
       "k_max_comparable": true,
-      "n_paired_cells": 40,
+      "n_paired_cells": 48,
       "preregistered": true,
       "unpaired_episodes_excluded": {
-        "control_only": 8,
+        "control_only": 0,
         "intervention_only": 0
       },
       "variant": "pruned",
       "warnings": [
-        "rollbacks occurred yet the treated arm used no more tokens than the control \u2014 retries should cost something, so token accounting is suspect"
+        "the treated arm used 0.63x the control's tokens, but also only 17.3 actions per episode against 22.0 \u2014 its episodes ended sooner, so this must not be read as the intervention being cheaper; over the 34 cells both arms completed it is 0.99x"
       ]
     }
   },
   "langsmith_projects": [],
   "n_baseline_episodes": 48,
-  "n_episodes": 116,
+  "n_episodes": 135,
   "pass_k": {
     "1": 1.0,
     "2": 1.0,

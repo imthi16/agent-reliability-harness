@@ -231,6 +231,28 @@ def compare_arms(records: Iterable[EpisodeRecord],
         "cost_multiple_usd": _ratio(after["mean_cost_usd"], before["mean_cost_usd"]),
     }
 
+    # The same ratios over cells both arms *completed*, which is the only
+    # like-for-like cost of the mechanism. The headline ratios above average over
+    # whichever episodes each arm produced, and an arm that kills an episode at
+    # step 2 books a cheap episode: measured here, 14 `verifier_exhausted` failures
+    # drag the treated mean to 0.63x the control and the intervention reads as a
+    # third cheaper when it is really failing sooner. Same denominator, opposite
+    # conclusion — so both are reported and neither is left to be mistaken for the
+    # other.
+    won = ({_cell(r) for r in paired_control if r.success}
+           & {_cell(r) for r in paired_treated if r.success})
+    before_won = _arm_profile([r for r in paired_control if _cell(r) in won])
+    after_won = _arm_profile([r for r in paired_treated if _cell(r) in won])
+    deltas.update({
+        "n_cells_completed_by_both": len(won),
+        "cost_multiple_tokens_completed": _ratio(
+            after_won["mean_total_tokens"], before_won["mean_total_tokens"]),
+        "cost_multiple_api_calls_completed": _ratio(
+            after_won["mean_api_calls"], before_won["mean_api_calls"]),
+        "cost_multiple_usd_completed": _ratio(
+            after_won["mean_cost_usd"], before_won["mean_cost_usd"]),
+    })
+
     unpaired = {
         "control_only": len(control) - len(paired_control),
         "intervention_only": len(treated) - len(paired_treated),
@@ -274,9 +296,27 @@ def _comparison_warnings(before: dict, after: dict, delta: dict) -> list[str]:
 
     if delta.get("cost_multiple_tokens") is not None and rollbacks > 0 \
             and delta["cost_multiple_tokens"] <= 1.0:
-        warnings.append(
-            "rollbacks occurred yet the treated arm used no more tokens than the "
-            "control — retries should cost something, so token accounting is suspect")
+        # Two very different causes, and blaming the wrong one sends the reader to
+        # the wrong file. Distinguish them by trajectory length rather than by
+        # failure mode: what makes an episode cheap is ending sooner, and an
+        # episode can end early under any label (or none). If the treated arm also
+        # took fewer actions, its mean is simply over shorter episodes — a
+        # population difference, not broken accounting. If it took just as many
+        # actions for no more tokens, the number really is unexplained.
+        shorter = (after.get("mean_n_actions") or 0) < (before.get("mean_n_actions") or 0)
+        completed = delta.get("cost_multiple_tokens_completed")
+        if shorter:
+            warnings.append(
+                f"the treated arm used {delta['cost_multiple_tokens']:.2f}x the control's "
+                f"tokens, but also only {after['mean_n_actions']:.1f} actions per episode "
+                f"against {before['mean_n_actions']:.1f} — its episodes ended sooner, so "
+                f"this must not be read as the intervention being cheaper"
+                + (f"; over the {delta.get('n_cells_completed_by_both')} cells both arms "
+                   f"completed it is {completed:.2f}x" if completed is not None else ""))
+        else:
+            warnings.append(
+                "rollbacks occurred yet the treated arm used no more tokens than the "
+                "control — retries should cost something, so token accounting is suspect")
 
     if before.get("n_episodes") != after.get("n_episodes"):
         warnings.append(

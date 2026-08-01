@@ -29,7 +29,7 @@ any of it.
 - **pass^1 = 1.000** → **pass^4 = 1.000**  (**-0.0 pts**)
 - effective per-step success **p̂ = 1.000** → **H50 = null steps**
 - overall **R = 0.962**  R_Con = 0.923  R_Pred = 1.000  R_Rob = null
-- computed from **48 baseline episodes** (116 total), models: gemini-3.1-flash-lite
+- computed from **48 baseline episodes** (135 total), models: gemini-3.1-flash-lite
 - ⚠️ predictability rests on **0 failed** and **48 passed** scored episodes: `P_brier` / `P_cal` / `P_auroc` all measure telling the two apart, so with a minority class this thin they are **unevidenced, not high**.
 - incomplete: R_Rob: not computable from the episodes present
 
@@ -75,25 +75,26 @@ any of it.
 
 | metric | control | intervention | delta |
 |---|---|---|---|
-| pass^1 | 1.000 | 0.750 | -25.0 pts |
-| pass^4 | 1.000 | 0.700 | -30.0 pts |
-| accuracy | 1.000 | 0.750 | -25.0 pts |
-| p̂ | 1.000 | 0.994 | -0.006 |
-| H50 (steps) | null | 123.2 | null |
-| R_Con | 0.925 | 0.890 | -0.035 |
+| pass^1 | 1.000 | 0.708 | -29.2 pts |
+| pass^4 | 1.000 | 0.667 | -33.3 pts |
+| accuracy | 1.000 | 0.708 | -29.2 pts |
+| p̂ | 1.000 | 0.987 | -0.013 |
+| H50 (steps) | null | 52.3 | null |
+| R_Con | 0.923 | 0.890 | -0.033 |
 | R_Pred | 1.000 | 1.000 | 0.000 |
-| mean tokens/episode | 60844 | 46723 | 0.77x |
-| mean actions/episode | 18.2 | 16.1 |  |
-| rollbacks/episode | 0.000 | 0.700 |  |
-Paired on 40 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 8 control-only, 0 intervention-only.
+| mean tokens/episode | 81837 | 51759 | 0.63x |
+| mean actions/episode | 22.0 | 17.3 |  |
+| rollbacks/episode | 0.000 | 0.875 |  |
+| tokens/episode, cells both completed (n=34) |  |  | 0.99x |
+Paired on 48 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 0 control-only, 0 intervention-only.
 
-Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 10}`
+Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 14}`
 
-⚠️ **rollbacks occurred yet the treated arm used no more tokens than the control — retries should cost something, so token accounting is suspect**
+⚠️ **the treated arm used 0.63x the control's tokens, but also only 17.3 actions per episode against 22.0 — its episodes ended sooner, so this must not be read as the intervention being cheaper; over the 34 cells both arms completed it is 0.99x**
 
 ---
 
-_Generated from `results/metrics.json` (git `7dac1e6`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `9fc14bf`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 

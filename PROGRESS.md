@@ -659,3 +659,33 @@ Going meaningfully longer means seeding more sources, and CLAUDE.md is explicit 
 Note the ordering deliberately puts the zero-cost, already-planned arm first. None of these should be reached for in order to manufacture a collapse; the point of running them is that the null result is only interesting if it survives a genuine attempt to break it.
 
 **Predictability is now unevidenced rather than perfect.** With zero failures in the baseline, `P_auroc` correctly returns `null` (nothing to discriminate) and `P_brier = 1.000` rests on no negatives at all — which the class-balance caveat added earlier this session states in the headline. `R_Rob` stays `null` pending the perturbation arms.
+
+## Phase 5 on clean data: the intervention still loses, for the reason that was second on the list (2026-08-01)
+
+The pre-registered arm is re-collected under the corrected argument-error semantics — 48/48, paired on all 48 (task, k, temperature, perturbation) cells against the clean baseline. **The negative result survives the fix:**
+
+| | control | intervention | delta |
+|---|---|---|---|
+| pass^1 | 1.000 | 0.708 | **−29.2 pts** |
+| pass^4 | 1.000 | 0.667 | **−33.3 pts** |
+| failure modes | none | `verifier_exhausted: 14` | |
+| tokens/episode | 81,837 | 51,759 | 0.63× |
+| tokens over cells both completed (n=34) | | | **0.99×** |
+
+So the 2026-07-30 entry had two candidate mechanisms and the fix decided between them. The first — pruning hides the arguments — is dead: it was built on a misread error message, and the `localized` arm falsified it. **The second was right, and it is now cleanly demonstrated:**
+
+> the baseline spends failed tool calls as its normal path to a correct call, and `tool_error` gating with `MAX_RETRIES_PER_STEP=2` is mis-scaled against that.
+
+The evidence is direct. On the four `pipeline-*-t1` tasks the baseline now passes **4/4 at every bucket while making 4–8 errored tool calls** across those four episodes. Per successful baseline episode the distribution of errored calls is `{1: 12, 2: 2, 3: 1, 4: 1}` — an error is the *modal* ingredient of a win, not a symptom of one going wrong. The intervention treats the first of them as a step failure, rolls back, and after two retries ends the episode. It is killing the recovery behaviour that makes the agent work.
+
+**Retry diversity improved but did not save it.** Pre-fix, 16/16 exhausted episodes retried a byte-identical call. Post-fix it is **11/14**, and exhaustion now happens at varying steps and action counts (n_act 4 and 6 on the same task) rather than uniformly at 4. So an accurate error message does reach the agent through the hint and does sometimes change its next action — it just does not change it often enough inside three attempts. That residue is the interesting part for the write-up: the same fact delivered as an external instruction after a rollback is measurably less actionable than delivered as a tool observation in situ, which is a sharper reading of Tyen et al. (2311.08516) than "external localization helps".
+
+**The intervention is not cheap, and the report was about to say it was.** The naive token ratio is 0.63× — the treated arm reads as a third cheaper than doing nothing. It is not: 14 episodes quit around step 2, so the mean is over shorter episodes. Over the 34 cells **both** arms completed it is **0.99× tokens and 1.00× api calls**. Same denominator, opposite conclusion, and only the second one is a statement about the mechanism's cost.
+
+`compare_arms` now emits `cost_multiple_*_completed` and `n_cells_completed_by_both` beside the headline ratios, the report carries the like-for-like row, and the warning names the real cause. It previously said "token accounting is suspect", which sends the reader to audit accounting that was working correctly. The guard keys on **trajectory length**, not on failure mode: what makes an episode cheap is ending sooner, and an episode can end early under any label or none — the synthetic fixture that first tripped this had a failed episode with no failure mode at all.
+
+So the honest cost sentence for the README is that the mechanism is roughly **cost-neutral when it works and −29 points of accuracy overall**, which is a worse trade than the pre-registration anticipated ("without materially hurting pass^1 or cost beyond ~2×"): it did not cost 2×, it cost accuracy.
+
+`uv run pytest -q` → **264 passed** (1 new).
+
+**Still open, unchanged:** `R_Rob` is `null` until the `prompt` and `fault` arms run — `intervention_loc` (35/48), `prompt` (0/48) and `fault` (0/48) remain, ~4,500 calls. And the null-collapse finding above means the whole comparison sits on a control that never fails, so `pass^k` deltas here are really accuracy deltas; a control with a genuine collapse would be needed before the intervention's effect *on reliability specifically* can be measured at all.
