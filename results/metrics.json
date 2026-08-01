@@ -1,11 +1,12 @@
 {
-  "R": 0.9617018813186944,
+  "R": 0.8411345875457963,
   "conditions": {
     "agent_models": [
       "gemini-3.1-flash-lite"
     ],
     "perturbations": [
-      "none"
+      "none",
+      "prompt"
     ],
     "provider": [
       "google"
@@ -28,10 +29,10 @@
   "dimensions": {
     "R_Con": 0.9234037626373888,
     "R_Pred": 1.0,
-    "R_Rob": null
+    "R_Rob": 0.6
   },
-  "generated_at": "2026-08-01T09:40:30.774870+00:00",
-  "git_sha": "9fc14bf",
+  "generated_at": "2026-08-01T09:59:58.566304+00:00",
+  "git_sha": "a58dc6f",
   "headline": {
     "delta_points": 0.0,
     "h50": null,
@@ -78,9 +79,7 @@
       "5": 0.0
     }
   },
-  "incomplete": [
-    "R_Rob: not computable from the episodes present"
-  ],
+  "incomplete": [],
   "intervention": {
     "control": {
       "R_Con": 0.9234037626373888,
@@ -166,7 +165,7 @@
     "n_paired_cells": 48,
     "preregistered": true,
     "unpaired_episodes_excluded": {
-      "control_only": 0,
+      "control_only": 5,
       "intervention_only": 0
     },
     "variant": "pruned",
@@ -177,25 +176,26 @@
   "intervention_by_variant": {
     "localized": {
       "control": {
-        "R_Con": 0.923771756040763,
+        "R_Con": 0.9234037626373888,
         "R_Pred": 1.0,
         "accuracy": 1.0,
         "failure_modes": {},
         "h50": null,
-        "k_max": 3,
-        "mean_api_calls": 20.076923076923077,
-        "mean_cost_usd": 0.01806443918918919,
-        "mean_n_actions": 18.076923076923077,
+        "k_max": 4,
+        "mean_api_calls": 24.041666666666668,
+        "mean_cost_usd": 0.02398557065217391,
+        "mean_n_actions": 22.041666666666668,
         "mean_rollbacks": 0.0,
-        "mean_total_tokens": 60129.8717948718,
-        "mean_wall_time_s": 70.6708709654873,
-        "n_episodes": 39,
+        "mean_total_tokens": 81837.14583333333,
+        "mean_wall_time_s": 84.73500661860425,
+        "n_episodes": 48,
         "p_hat": 1.0,
         "pass_1": 1.0,
         "pass_k": {
           "1": 1.0,
           "2": 1.0,
-          "3": 1.0
+          "3": 1.0,
+          "4": 1.0
         },
         "pass_k_max": 1.0,
         "s_by_bucket": {
@@ -207,63 +207,64 @@
         "verifier_model_calls": 0
       },
       "delta": {
-        "R_Con": -0.10350861303430814,
+        "R_Con": -0.1251710505535395,
         "R_Pred": 0.0,
-        "accuracy_points": -15.384615384615385,
-        "cost_multiple_api_calls": 0.9054916985951469,
-        "cost_multiple_api_calls_completed": 0.9783861671469739,
-        "cost_multiple_tokens": 0.7910207179758343,
-        "cost_multiple_tokens_completed": 0.8983829563460488,
-        "cost_multiple_usd": 0.7533305322806646,
-        "cost_multiple_usd_completed": 0.8543487165848371,
+        "accuracy_points": -18.75,
+        "cost_multiple_api_calls": 0.8353552859618717,
+        "cost_multiple_api_calls_completed": 0.9871106337271751,
+        "cost_multiple_tokens": 0.6901979872118993,
+        "cost_multiple_tokens_completed": 0.9160775638995193,
+        "cost_multiple_usd": 0.6688882620023286,
+        "cost_multiple_usd_completed": 0.8786806566132064,
         "h50": null,
-        "n_cells_completed_by_both": 33,
-        "p_hat": -0.0026399382267177085,
-        "pass_1_points": -15.833333333333343,
-        "pass_k_max_points": -30.000000000000004
+        "n_cells_completed_by_both": 39,
+        "p_hat": -0.0077389046289421115,
+        "pass_1_points": -18.75,
+        "pass_k_max_points": -33.333333333333336
       },
       "intervention": {
-        "R_Con": 0.8202631430064549,
+        "R_Con": 0.7982327120838493,
         "R_Pred": 1.0,
-        "accuracy": 0.8461538461538461,
+        "accuracy": 0.8125,
         "failure_modes": {
-          "verifier_exhausted": 6
+          "verifier_exhausted": 9
         },
-        "h50": 262.21516760941444,
-        "k_max": 3,
-        "mean_api_calls": 18.17948717948718,
-        "mean_cost_usd": 0.01360849358974359,
-        "mean_n_actions": 17.102564102564102,
-        "mean_rollbacks": 0.5384615384615384,
-        "mean_total_tokens": 47563.97435897436,
-        "mean_wall_time_s": 61.31240301200057,
-        "n_episodes": 39,
-        "p_hat": 0.9973600617732823,
-        "pass_1": 0.8416666666666666,
+        "h50": 89.21955248606176,
+        "k_max": 4,
+        "mean_api_calls": 20.083333333333332,
+        "mean_cost_usd": 0.016043666666666668,
+        "mean_n_actions": 18.895833333333332,
+        "mean_rollbacks": 0.6875,
+        "mean_total_tokens": 56483.833333333336,
+        "mean_wall_time_s": 68.01999561785465,
+        "n_episodes": 48,
+        "p_hat": 0.9922610953710579,
+        "pass_1": 0.8125,
         "pass_k": {
-          "1": 0.8416666666666666,
-          "2": 0.75,
-          "3": 0.7
+          "1": 0.8125,
+          "2": 0.7222222222222222,
+          "3": 0.6875,
+          "4": 0.6666666666666666
         },
-        "pass_k_max": 0.7,
+        "pass_k_max": 0.6666666666666666,
         "s_by_bucket": {
           "10": 0.8333333333333334,
-          "20": 0.8888888888888888,
-          "40": 1.0,
+          "20": 0.9166666666666666,
+          "40": 0.75,
           "5": 0.75
         },
         "verifier_model_calls": 0
       },
       "k_max_comparable": true,
-      "n_paired_cells": 39,
+      "n_paired_cells": 48,
       "preregistered": false,
       "unpaired_episodes_excluded": {
-        "control_only": 9,
+        "control_only": 5,
         "intervention_only": 0
       },
       "variant": "localized",
       "warnings": [
-        "the treated arm used 0.79x the control's tokens, but also only 17.1 actions per episode against 18.1 \u2014 its episodes ended sooner, so this must not be read as the intervention being cheaper; over the 33 cells both arms completed it is 0.90x"
+        "the treated arm used 0.69x the control's tokens, but also only 18.9 actions per episode against 22.0 \u2014 its episodes ended sooner, so this must not be read as the intervention being cheaper; over the 39 cells both arms completed it is 0.92x"
       ]
     },
     "pruned": {
@@ -351,7 +352,7 @@
       "n_paired_cells": 48,
       "preregistered": true,
       "unpaired_episodes_excluded": {
-        "control_only": 0,
+        "control_only": 5,
         "intervention_only": 0
       },
       "variant": "pruned",
@@ -362,7 +363,7 @@
   },
   "langsmith_projects": [],
   "n_baseline_episodes": 48,
-  "n_episodes": 135,
+  "n_episodes": 149,
   "pass_k": {
     "1": 1.0,
     "2": 1.0,
@@ -407,11 +408,18 @@
     "n_unscored": 0
   },
   "robustness": {
-    "R_Rob": null,
+    "R_Rob": 0.6,
     "R_fault": null,
     "R_fault_detail": null,
-    "R_prompt": null,
-    "R_prompt_detail": null,
+    "R_prompt": 0.6,
+    "R_prompt_detail": {
+      "acc_baseline": 1.0,
+      "acc_perturbed": 0.6,
+      "n_baseline": 8,
+      "n_perturbed": 5,
+      "n_tasks": 2,
+      "ratio": 0.6
+    },
     "R_struct": null,
     "R_struct_detail": null
   }

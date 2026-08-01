@@ -689,3 +689,34 @@ So the honest cost sentence for the README is that the mechanism is roughly **co
 `uv run pytest -q` → **264 passed** (1 new).
 
 **Still open, unchanged:** `R_Rob` is `null` until the `prompt` and `fault` arms run — `intervention_loc` (35/48), `prompt` (0/48) and `fault` (0/48) remain, ~4,500 calls. And the null-collapse finding above means the whole comparison sits on a control that never fails, so `pass^k` deltas here are really accuracy deltas; a control with a genuine collapse would be needed before the intervention's effect *on reliability specifically* can be measured at all.
+
+## The two intervention variants: +10.4 points of accuracy, +0.0 points of pass^4 (2026-08-01)
+
+`intervention_loc` completed 48/48. Pre-fix the two variants were byte-identical and the comparison said nothing. On clean data they separate — and they separate in the single most useful way this repo could have asked for.
+
+| | control | pruned (pre-registered) | localized (post-hoc) |
+|---|---|---|---|
+| pass^1 | 1.000 | 0.708 | **0.812** |
+| pass^2 | 1.000 | 0.681 | 0.722 |
+| pass^3 | 1.000 | 0.667 | 0.688 |
+| pass^4 | 1.000 | 0.667 | **0.667** |
+| `verifier_exhausted` | — | 14 | 9 |
+
+**The localized hint buys +10.4 points of accuracy and exactly zero points of pass^4.** Its whole advantage lives at k=1 and is gone by k=4, where the two mechanisms are indistinguishable to three decimal places.
+
+The per-task counts say why, and they are unambiguous — no task the hint helped went all the way:
+
+```
+pipeline-b05-t1   pruned 0/4  ->  localized 1/4
+pipeline-b10-t1          2/4  ->            2/4
+pipeline-b20-t1          0/4  ->            3/4
+pipeline-b40-t1          0/4  ->            1/4
+```
+
+It converts individual *runs* and never a whole *task*. `pass^k` requires every one of the k runs to succeed, so a task at 3/4 contributes to pass^1 and nothing to pass^4 — and the eight tasks that already pass 4/4 in both arms are exactly the 8/12 = 0.667 both curves floor at.
+
+**This is the thesis of the repo, reproduced from the inside.** A change that improves accuracy by ten points while leaving reliability untouched is precisely the accuracy-vs-reliability gap τ-bench (2406.12045) names and the Princeton profile (2602.16666) exists to expose. An evaluation reporting pass@1 would record the post-hoc variant as a clear improvement and ship it. It is not an improvement in anything a user running the agent repeatedly would feel.
+
+Worth being clear about what it is **not** evidence of: the localized arm is still far below control (−18.8 points of accuracy), so this is a comparison between two ways of losing, not a win. And it rests on 5 fewer failures out of 48 episodes across 12 tasks — the *direction* is supported by the per-task counts, the magnitude is not tightly estimated. It remains a declared post-hoc arm and is reported beside the pre-registered one, never instead of it.
+
+**A collapse does exist in this dataset — just not where it was expected.** The baseline shows none (1.000 flat across k and every bucket), but the localized arm falls 0.812 → 0.667 across k=1..4, a 14.5-point collapse, and the pruned arm falls 4.1. So the harness *can* measure the phenomenon and does; what it has established is that this agent on this suite only becomes unreliable once the intervention makes it so. That is a legitimate finding and it is also a warning about the study's headline: a `pass^k` collapse measured only in a treated arm is a property of the treatment, not of the agent.
