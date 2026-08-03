@@ -738,3 +738,36 @@ That reframes the null result from earlier today. This agent is not unreliable *
 Treat the number as preliminary — 10 episodes over 3 tasks, and the paraphrase set is `pipeline`-heavy so far. `R_fault` is still `null` and is the arm most likely to move things, since 15% transient tool failures attack the same error-recovery behaviour the intervention arms already showed this agent depends on.
 
 Resume with `uv run arh campaign --config smoke --yes`. Note for the next sitting: the previous run left `results/raw/episodes.jsonl.lock` behind after being killed mid-flight, and the next campaign refused to start until the PID in it was checked and the file removed. The refusal is correct behaviour; the lock is not self-healing after a `SIGKILL`.
+
+## The smoke campaign is complete: 240/240, and every failure in the study is one task (2026-08-03)
+
+Two sittings (`3134d57` 209 episodes, `48d4785` 240) closed the campaign and neither wrote an entry here — this covers both. `arh campaign --dry-run` now reports **0 pending across all five arms**: baseline 48/48, intervention 48/48, intervention_loc 48/48, prompt 48/48, fault 48/48. 264 tests green, tree clean, $5.06 notional of the $10 cap. Phase 4 and Phase 5 data collection are done, and `R_Rob` — the last open dimension — is no longer `null`.
+
+**The full profile, with no Tier-1 nulls:**
+
+```
+R = 0.964      R_Con 0.923      R_Pred 1.000      R_Rob 0.969
+  C_out 1.000  C_traj_d 0.940  C_traj_s 0.899  C_res 0.851  (C_conf 1.000, excluded)
+  R_prompt 0.958   R_fault 0.979   R_struct null (Phase 7, opt-in)
+  P_brier 1.000    P_cal 1.000     P_auroc null (single-class outcomes)
+```
+
+**The preliminary `R_prompt = 0.800` was small-sample noise and regressed as the arm filled out.** It closed at **0.958** — 46/48 rather than the 8/10 that produced 0.800. The 2026-08-01 entry flagged it as preliminary on 10 episodes over 3 tasks; that caution was correct and is worth remembering as the house style. The *direction* survived (rewording is the one dimension that costs anything); the magnitude was overstated by four times the final effect.
+
+**`R_fault` came in nearly clean at 0.979, and that is the surprise.** It was named as "the arm most likely to move things" because 15% transient tool failures attack the error-recovery behaviour the intervention arms showed this agent leaning on. It moved almost nothing: 47/48. The agent retries a 503 and carries on. Whatever the intervention arms broke, it was not this agent's tolerance for transient tool errors.
+
+**All three perturbation failures in the entire study are the same task, in the shortest bucket.**
+
+```
+perturb:prompt   pipeline-b05-t1  k1 w2   step_limit  12 actions, 2 tool errors
+perturb:prompt   pipeline-b05-t1  k2 w3   step_limit  12 actions, 4 tool errors
+perturb:fault    pipeline-b05-t1  k0 w0   step_limit  12 actions, 8 tool errors
+```
+
+Zero failures anywhere in b10, b20 or b40, under either perturbation. So `pipeline-b05-t1` is 4/4 baseline, 2/4 paraphrased, 3/4 faulted — and every other task in the suite is 4/4 in all three arms. `R_Rob = 0.969` is not a broad 3-point degradation; it is one brittle 5-step task diluted across twelve. Both perturbations push the same task into the same failure mode (`step_limit` at 12 actions against a 5-step requirement, i.e. the agent thrashing rather than mis-stepping), which points at that task's env or wording rather than at horizon length. It should be read as a single localized defect worth diagnosing, not as a robustness score.
+
+**The baseline still has no collapse, and the campaign completing proves that is not a data-volume problem.** `pass^1 = pass^4 = 1.000`, `s(B) = 1.000` flat from B=5 to B=40, per-bucket variance 0.0, `p̂ = 1.0`, `H50 = null`, `delta_points = 0.0`. 48/48 baseline episodes with not one failure. The repo's headline — the `p^n` collapse it exists to measure — does not exist in this arm at this difficulty, and no further smoke episodes can produce it. Every collapse measured so far lives in a treated arm (localized 0.812 → 0.667; pruned 4.1 points), which as noted on 2026-08-01 is a property of the treatment.
+
+Also worth recording: `thinking_level` is already `low` across all 240 episodes, so the obvious knob for making the task harder is **already turned down**. The remaining levers are the `full` config (36 tasks, K=8, T∈{0.0,0.7}), the `struct` arm, or a harder suite — not thinking budget.
+
+**Next: make the collapse appear in an untreated arm, or establish that it does not on this suite and say so.** That is the open item; it is a study-design question now, not a collection one.

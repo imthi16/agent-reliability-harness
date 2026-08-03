@@ -20,12 +20,12 @@ Owner: Mohamed Imthiyas — Full Stack AI Engineer (LangGraph/LangSmith/FastAPI/
 | 1 task suite | done | `arh run --dry-run` lists 12 (smoke) / 36 (full) tasks |
 | 2 agent + runner | done | replay-driven runner tests; 2 real Gemini episodes in `results/raw/` |
 | 3 metrics | done | 43 metric tests vs hand-computed fixtures; `arh metrics` emits `results/metrics.json` |
-| 4 baseline campaign | **in progress** | smoke campaign resuming daily against free-tier quota; 14/48 |
-| 5 intervention | mechanism done, **unrun** | `EXPERIMENT.md` pre-registered; `arh experiment` works; awaiting quota for real episodes |
-| 6 report | done pending data | README written; repro verified from a clean clone with no API key; headline numbers are injected, so they fill in as episodes land |
-| 7 stretch | `R_struct` done | struct arm wired and tested; excluded from `DEFAULT_ARMS` (opt in via `--arms`). Safety judge / Inspect AI / τ-bench not started |
+| 4 baseline campaign | **collected, headline absent** | smoke campaign complete: 240/240 episodes, all 5 arms 48/48. But baseline shows **no collapse** — see below |
+| 5 intervention | done | both variants ran 48/48; intervention loses 18.8 pts of accuracy and is not cheaper; `intervention_by_variant` in `metrics.json` |
+| 6 report | done | README + 4 plots regenerated from `metrics.json`; repro verified from a clean clone with no API key |
+| 7 stretch | `R_struct` done, unrun | struct arm wired and tested; excluded from `DEFAULT_ARMS` (opt in via `--arms`). Safety judge / Inspect AI / τ-bench not started |
 
-166 tests green. Built: `config.py`, `tasks/**`, `agent/{tools,graph,models,confidence,replay}.py`, `runner/{record,episode,orchestrate}.py`, `metrics/**`, `intervention/{verifier,checkpointer,rollback}.py`, `report/{plots,tables}.py`, `cli.py`. Everything in the Repo layout below now exists except `README.md`'s content.
+264 tests green. Built: `config.py`, `tasks/**`, `agent/{tools,graph,models,confidence,replay}.py`, `runner/{record,episode,orchestrate}.py`, `metrics/**`, `intervention/{verifier,checkpointer,rollback}.py`, `report/{plots,tables}.py`, `cli.py`. Everything in the Repo layout below now exists.
 
 **Phase 6 invariants:** `arh report` reads `metrics.json`, never raw episodes, so a figure cannot disagree with a recorded metric. Nulls render as the words "not measured" / `null` — never as a zero bar, which would read as a measured score the harness never took. The 12-slot profile is **bars, not the radar the layout below mentions**: a null has no position on a radial axis and would drag the polygon toward zero.
 
@@ -33,9 +33,14 @@ Owner: Mohamed Imthiyas — Full Stack AI Engineer (LangGraph/LangSmith/FastAPI/
 
 **Phase 5 invariant that must not be relaxed:** the step verifier is constructed from `(domain, instruction)` and never from a `Task`. Giving it `task.solution` / `task.checker` / `task.min_steps` turns it into an oracle and makes the measured `pass^k` gain meaningless while looking exactly like a real result. Two tests pin it behaviourally: a canonical trajectory rolls back 0 times, and an agent that stops early still fails.
 
-**Campaign is mid-flight and quota-bound, not blocked.** The free tier allows **500 requests/day per model** (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, read off a live 429 — the `retryDelay` field is misleading, the pool refills daily). The remaining smoke study is ~5,700 calls ≈ 12 sittings; both headline results land after ~6.
+**The smoke campaign is finished — nothing is pending.** `arh campaign --dry-run` reports 0 across all five arms. $5.06 notional of the $10 cap. Do not "resume" it; there is nothing to collect. The free tier allows **500 requests/day per model** (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, read off a live 429 — the `retryDelay` field is misleading, the pool refills daily), and 3 key pools are configured, so a sitting spends ~3× that. `scripts/daily_campaign.sh` remains the cron wrapper for any new arm; prefer `arh campaign` over `arh run`, which does one arm and wastes the rest of the day's pool. See PROGRESS.md for measured per-bucket costs (a B=40 episode costs 4.6× a B=5 one).
 
-Resume with `uv run arh campaign --config smoke --yes` — it walks all four arms in priority order (baseline → intervention → prompt → fault) so a day's full 500 gets used, stops cleanly at exit 3, and re-spends nothing. `scripts/daily_campaign.sh` is the cron wrapper. Prefer it over `arh run`, which does one arm and wastes the remainder of the day's pool. See PROGRESS.md for the measured per-bucket costs (a B=40 episode costs 4.6× a B=5 one).
+**THE OPEN PROBLEM: the baseline does not collapse, and that is the one number this repo exists to produce.** Baseline is 48/48 — `pass^1 = pass^4 = 1.000`, `s(B) = 1.000` flat from B=5 to B=40, variance 0.0 per bucket, `p̂ = 1.0`, `H50 = null`, `headline.delta_points = 0.0`. The only `pass^k` collapses in the dataset are inside *treated* arms (localized 0.812 → 0.667), which measures the treatment, not the agent. More smoke episodes cannot fix this — the arm is complete. Constraints on any fix:
+
+- `thinking_level` is already `low` in all 240 episodes. It is **not** an available lever; the obvious knob is already turned down.
+- Only `T=0.7` has been run. `T0` is unexercised, but lower temperature makes the agent *more* consistent, not less.
+- Raising difficulty by editing tool semantics or `_build_one` **regenerates every task and invalidates all 240 recorded episodes** (see the Phase 1 invariants). Any such change is a new campaign, not an increment, and must be noted in PROGRESS.md.
+- Do not manufacture the collapse by weakening the agent until the curve looks right. "This suite is too easy for this agent to show horizon decay" is a publishable finding; a tuned-until-it-collapses number is not.
 
 ## Commands
 
@@ -58,7 +63,7 @@ uv run arh experiment --compare-only     # paired before/after table from disk, 
 
 There is no linter/formatter configured; match surrounding style (`from __future__ import annotations`, module docstring stating the invariant the module guarantees).
 
-Nothing in the repo spends API credits yet. Once Phase 2 lands, any run beyond `--config smoke` needs explicit human authorization (print projected episodes + budget first).
+Any run beyond `--config smoke` needs explicit human authorization (print projected episodes + budget first). The smoke study cost $5.06 notional; `full` is 36 tasks × K=8 × 2 temps and is a different order of magnitude.
 
 ---
 
