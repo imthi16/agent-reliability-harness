@@ -92,7 +92,10 @@ class EpisodeRecord(BaseModel):
 
     # --- condition (what distinguishes this run from its siblings) -------
     temperature: float                  # T0 vs T7 split
-    perturbation: Literal["none", "prompt", "fault", "struct"] = "none"  # R_prompt/R_fault/R_struct
+    # `goal` is the spec-regime arm, not a robustness perturbation: it rides this
+    # field because it selects the instruction the same way `prompt` does, but it
+    # is excluded from R_Rob (see metrics/robustness.PERTURBATIONS).
+    perturbation: Literal["none", "prompt", "fault", "struct", "goal"] = "none"
     wording_index: int = 0              # which committed paraphrase (R_prompt)
     intervention: bool = False          # Phase 5 before/after
     provider: str = ""

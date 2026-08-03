@@ -251,6 +251,50 @@ def intervention_table(metrics: dict) -> str:
     return table + "\n".join(notes)
 
 
+def spec_regime_table(metrics: dict) -> str:
+    """Enumerated vs goal-only task specifications.
+
+    Reported separately from R_Rob on purpose: the four wordings behind R_prompt
+    all enumerate every tool call, so R_prompt measures brittleness to rewording,
+    while this measures whether the agent can plan a decomposition at all.
+    """
+    regimes = metrics.get("spec_regimes")
+    if not regimes:
+        return ("_the goal-only arm has not run — no spec-regime comparison exists. "
+                "The reported profile describes the enumerated specification only._")
+
+    enum, goal = regimes.get("enumerated") or {}, regimes.get("goal_only") or {}
+    delta = regimes.get("delta") or {}
+    k_max = enum.get("k_max")
+    rows = [
+        ["pass^1", fmt(enum.get("pass_1")), fmt(goal.get("pass_1")),
+         fmt(delta.get("pass_1_points"), 1) + " pts"],
+        [f"pass^{k_max if k_max else 'K'}", fmt(enum.get("pass_k_max")),
+         fmt(goal.get("pass_k_max")), fmt(delta.get("pass_k_max_points"), 1) + " pts"],
+        ["accuracy", fmt(enum.get("accuracy")), fmt(goal.get("accuracy")),
+         fmt(delta.get("accuracy_points"), 1) + " pts"],
+        ["p̂ (per-step success)", fmt(enum.get("p_hat")), fmt(goal.get("p_hat")),
+         fmt(delta.get("p_hat"))],
+        ["H50 (steps)", fmt(enum.get("h50"), 1), fmt(goal.get("h50"), 1), ""],
+        ["R_Con", fmt(enum.get("R_Con")), fmt(goal.get("R_Con")), ""],
+    ]
+    table = _table(["metric", "enumerated", "goal-only", "delta"], rows)
+    notes = [
+        "",
+        f"Paired on {regimes.get('n_cells_paired', 0)} (task, k, temperature) cells. "
+        "Same tasks, same seeds, same checkers — only the instruction's level of "
+        "guidance differs. The enumerated instruction names every tool call and "
+        "intermediate table; the goal-only instruction states each goal's end state "
+        "and withholds the decomposition.",
+        "",
+        "Not included in `R_Rob`: this is a specification regime, not a perturbation.",
+        "",
+        "Failure modes — enumerated: `" + json.dumps(enum.get("failure_modes") or {})
+        + "`; goal-only: `" + json.dumps(goal.get("failure_modes") or {}) + "`",
+    ]
+    return table + "\n".join(notes)
+
+
 def render_all(metrics: dict, *, include_timestamp: bool = True) -> str:
     """The full markdown report, ready to paste into or include from the README.
 
@@ -276,6 +320,10 @@ def render_all(metrics: dict, *, include_timestamp: bool = True) -> str:
         "## Horizon decay",
         "",
         horizon_table(metrics),
+        "",
+        "## Task specification: enumerated vs goal-only",
+        "",
+        spec_regime_table(metrics),
         "",
         "## Intervention: checkpoint + verifier-gated rollback",
         "",

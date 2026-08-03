@@ -119,7 +119,51 @@ def compute_metrics(records: Iterable[EpisodeRecord]) -> dict:
             v: compare_arms(records, v)
             for v in sorted({r.intervention_variant for r in records if r.intervention})
         } or None,
+        # Task-specification regimes, reported separately from R_Rob on purpose
+        # (see _spec_regimes). None until the `goal` arm has run.
+        "spec_regimes": _spec_regimes(records),
         "incomplete": _incomplete(dims, curve, fit),
+    }
+
+
+def _spec_regimes(records: list[EpisodeRecord]) -> dict | None:
+    """`enumerated` vs `goal-only` task specifications, side by side.
+
+    Deliberately NOT part of R_Rob. All four wordings behind R_prompt enumerate
+    every tool call, so R_prompt measures brittleness to *rewording* while this
+    measures whether the agent can plan a decomposition at all. Averaging the
+    two into one robustness score would conflate two different failures and
+    would also retroactively move an already-reported R_Rob.
+
+    This is where a horizon collapse can appear: under enumerated specs each
+    step is a transcription of one clause, so p_hat pins at 1.0 by construction.
+    """
+    goal = [r for r in records if r.perturbation == "goal" and not r.intervention]
+    if not goal:
+        return None
+    enumerated = [r for r in records if r.perturbation == "none" and not r.intervention]
+    if not enumerated:
+        return None
+
+    # Paired on the cells both regimes actually ran, so a half-finished `goal`
+    # arm cannot look like a collapse merely by covering different tasks.
+    shared = {(r.task_id, r.k_index, r.temperature) for r in goal} & {
+        (r.task_id, r.k_index, r.temperature) for r in enumerated
+    }
+    pair = lambda rs: [r for r in rs if (r.task_id, r.k_index, r.temperature) in shared]
+    a, b = _arm_profile(pair(enumerated)), _arm_profile(pair(goal))
+    points = lambda x, y: None if x is None or y is None else (y - x) * 100
+    return {
+        "enumerated": a,
+        "goal_only": b,
+        "n_cells_paired": len(shared),
+        "delta": {
+            "accuracy_points": points(a["accuracy"], b["accuracy"]),
+            "pass_1_points": points(a["pass_1"], b["pass_1"]),
+            "pass_k_max_points": points(a["pass_k_max"], b["pass_k_max"]),
+            "p_hat": None if a["p_hat"] is None or b["p_hat"] is None
+                     else b["p_hat"] - a["p_hat"],
+        },
     }
 
 

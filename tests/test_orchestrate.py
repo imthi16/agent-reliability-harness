@@ -393,12 +393,14 @@ def test_arms_run_in_priority_order(tmp_path, patched):
     # intervention_loc is the declared post-hoc arm; it runs straight after the
     # pre-registered one because together they are the Stage-4 deliverable, and
     # before the perturbation arms because R_Rob is one dimension of three.
+    # `goal` runs last of the defaults: it is the newest arm and the other five
+    # are already complete, so a sitting spends its whole quota there.
     assert DEFAULT_ARMS == ("baseline", "intervention", "intervention_loc",
-                            "prompt", "fault")
+                            "prompt", "fault", "goal")
     # struct is defined but not default: it is the Phase-7 stretch arm and would
     # add ~3 days to a quota-bound schedule nobody asked to extend.
     assert ARM_NAMES == ["baseline", "intervention", "intervention_loc",
-                         "prompt", "fault", "struct"]
+                         "prompt", "fault", "struct", "goal"]
     order, seen = [], set()
     for pert, iv, var in stub.seen:
         key = (f"intervention:{var}" if iv else pert)
@@ -406,7 +408,7 @@ def test_arms_run_in_priority_order(tmp_path, patched):
             seen.add(key)
             order.append(key)
     assert order == ["none", "intervention:pruned", "intervention:localized",
-                     "prompt", "fault"]
+                     "prompt", "fault", "goal"]
 
 
 def test_all_arms_complete_and_are_not_double_counted(tmp_path, patched):

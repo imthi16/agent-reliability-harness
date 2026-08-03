@@ -139,8 +139,15 @@ def run_episode(
     base_env = make_env(task.domain, seed)
     env = FaultyEnv(base_env, episode_seed=seed) if perturbation == "fault" else base_env
 
-    instruction = (task.paraphrases[wording_index - 1] if perturbation == "prompt"
-                   and 1 <= wording_index <= len(task.paraphrases) else task.instruction)
+    if perturbation == "prompt" and 1 <= wording_index <= len(task.paraphrases):
+        instruction = task.paraphrases[wording_index - 1]
+    elif perturbation == "goal" and task.goal_instruction:
+        # Same recipe and the same checker; the step-by-step decomposition is
+        # withheld, so the agent must plan. This is the only arm with real
+        # per-step uncertainty — see wordings.GOAL_SEGMENTS.
+        instruction = task.goal_instruction
+    else:
+        instruction = task.instruction
 
     # The perturbation decides the observation encoding. Leaving these
     # independent meant `perturbation="struct"` rendered JSON like every other

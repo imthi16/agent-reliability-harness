@@ -386,6 +386,13 @@ ARMS: list[tuple[str, dict]] = [
     ("prompt", {"perturbations": ("prompt",), "intervention": False}),
     ("fault", {"perturbations": ("fault",), "intervention": False}),
     ("struct", {"perturbations": ("struct",), "intervention": False}),
+    # The goal-only spec regime. Not a robustness perturbation and deliberately
+    # NOT counted in R_Rob: the four wordings behind R_prompt are all recipes,
+    # so R_prompt measures brittleness to rewording, while this measures whether
+    # the agent can plan at all. Folding it into R_Rob would conflate the two and
+    # retroactively move an already-reported number. It is the arm that can
+    # produce the headline the enumerated baseline cannot — see PROGRESS.md.
+    ("goal", {"perturbations": ("goal",), "intervention": False}),
 ]
 
 ARM_NAMES = [name for name, _ in ARMS]
@@ -396,7 +403,7 @@ ARM_NAMES = [name for name, _ in ARMS]
 # ceiling — and would extend the study without being asked for. Opt in with
 # `arh campaign --arms ...,struct`.
 DEFAULT_ARMS: tuple[str, ...] = ("baseline", "intervention", "intervention_loc",
-                                "prompt", "fault")
+                                "prompt", "fault", "goal")
 
 
 def arm_status(config: str, out_path: Path) -> list[dict]:

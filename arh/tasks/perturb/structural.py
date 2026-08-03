@@ -30,6 +30,7 @@ OBS_FORMAT_BY_PERTURBATION: dict[str, str] = {
     "prompt": "json",       # perturbs the instruction wording
     "fault": "json",        # perturbs tool reliability
     "struct": "yaml",       # perturbs the observation encoding — this arm
+    "goal": "json",         # withholds the decomposition; observations unchanged
 }
 
 DEFAULT_OBS_FORMAT = "json"

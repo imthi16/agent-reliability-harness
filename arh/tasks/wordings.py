@@ -77,6 +77,51 @@ SEGMENTS: dict[str, list[str]] = {
 
 Recipe = list[tuple[str, dict]]  # [(segment_template_key, params), ...]
 
+# ---------------------------------------------------------------------------
+# Goal-only spec regime (the `goal` arm)
+#
+# All four wordings above are *recipes*: they name every tool call, every
+# intermediate table and every parameter, so each step is a near-deterministic
+# transcription of one clause and per-step success is ~1.0 by construction.
+# That is why the enumerated baseline shows no horizon decay at all (p_hat=1.0,
+# s(B)=1.000 from B=5 to B=40) — there is no per-step uncertainty to compound.
+#
+# These renderings state the *end state* of each goal and omit the
+# decomposition: the agent must choose the tool sequence and invent and track
+# its own intermediate names. Every detail the checker pins (exact file
+# contents, line-item order, sort direction, the target report name) is
+# retained, so the task remains satisfiable and the ground truth is untouched.
+# Only the guidance is removed. One rendering, not four — this is a spec
+# regime, not a paraphrase, so it stays out of paraphrases.json and out of
+# N_WORDINGS.
+# ---------------------------------------------------------------------------
+
+GOAL_PREAMBLES: dict[str, str] = {
+    "pipeline": "You are operating an in-memory data-pipeline workspace. Achieve every numbered goal below, in order, using only the provided tools. Each goal states the table you must end up with; how you get there is up to you. Name that final table exactly as given (you may name any intermediate tables whatever you like).",
+    "files": "You are operating a simulated filesystem. Achieve every numbered goal below, in order, using only the provided tools. Each goal states the file you must end up with and its exact required content; how you get there is up to you.",
+    "orders": "You are operating a mock order-management (CRM) system. Achieve every numbered goal below, in order, using only the provided tools. Each goal states the end state you must bring about; how you get there is up to you.",
+}
+
+GOAL_SEGMENTS: dict[str, str] = {
+    "P1": "Goal {k}: End up with a table named '{rep}' holding, for dataset '{src}', the per-'category' totals of the 'amount' column over only those rows whose amount is at least {amt} and whose region is '{region}', ordered by that total from largest to smallest.",
+    "P2": "Goal {k}: End up with a table named '{rep}' that joins '{prev}' on 'category' against the per-'category' totals of the 'units' column over those rows of dataset '{src}' having at least {units} units, ordered by 'category' from A to Z.",
+    "F1": "Goal {k}: End up with a directory '/out{k}' containing a file '{rep}' whose content is exactly: the line 'REPORT {k}', then every line of '{src}' that contains '{key}' in their original order, then one final line of exactly the form 'total=N' where N is how many lines matched.",
+    "F2": "Goal {k}: End up with a directory '/out{k}' containing a file '{rep}' whose content is exactly: the whole content of '{prev_rep}', then every line of '{src}' that contains '{key}' in their original order, then one final line of exactly the form 'total=N' where N is how many lines matched in this goal.",
+    "O1": "Goal {k}: End up with one new submitted order for the customer whose email is '{email}', carrying {q1} units of '{sku1}' and then {q2} units of '{sku2}', in that order.",
+    "O2": "Goal {k}: End up with one new submitted order for the customer who placed archived order '{arch}', carrying {q} units of the sku on that archived order's first line-item, with a {disc} percent discount applied.",
+}
+
+
+def render_goal_instruction(domain: str, recipe: Recipe) -> str:
+    """Render the goal-only instruction for a recipe (the `goal` arm).
+
+    Same recipe, same ground truth as `render_instruction`; the step-by-step
+    decomposition and the intermediate names are withheld.
+    """
+    lines = [GOAL_PREAMBLES[domain], ""]
+    lines += [GOAL_SEGMENTS[key].format(**params) for key, params in recipe]
+    return "\n".join(lines)
+
 
 def render_instruction(domain: str, recipe: Recipe, wording: int) -> str:
     """Render the full instruction (wording 0) or a paraphrase (1-3)."""
