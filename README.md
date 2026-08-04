@@ -29,7 +29,7 @@ any of it.
 - **pass^1 = 1.000** → **pass^4 = 1.000**  (**-0.0 pts**)
 - effective per-step success **p̂ = 1.000** → **H50 = null steps**
 - overall **R = 0.964**  R_Con = 0.923  R_Pred = 1.000  R_Rob = 0.969
-- computed from **48 baseline episodes** (266 total), models: gemini-3.1-flash-lite
+- computed from **48 baseline episodes** (288 total), models: gemini-3.1-flash-lite
 - ⚠️ predictability rests on **0 failed** and **48 passed** scored episodes: `P_brier` / `P_cal` / `P_auroc` all measure telling the two apart, so with a minority class this thin they are **unevidenced, not high**.
 
 ## Reliability metric profile
@@ -74,13 +74,13 @@ any of it.
 
 | metric | enumerated | goal-only | delta |
 |---|---|---|---|
-| pass^1 | 1.000 | 0.964 | -3.6 pts |
-| pass^2 | 1.000 | 0.929 | -7.1 pts |
-| accuracy | 1.000 | 0.962 | -3.8 pts |
+| pass^1 | 1.000 | 0.979 | -2.1 pts |
+| pass^4 | 1.000 | 0.917 | -8.3 pts |
+| accuracy | 1.000 | 0.979 | -2.1 pts |
 | p̂ (per-step success) | 1.000 | 1.000 | -0.000 |
-| H50 (steps) | null | 2206.1 |  |
-| R_Con | 0.915 | 0.827 |  |
-Paired on 26 (task, k, temperature) cells. Same tasks, same seeds, same checkers — only the instruction's level of guidance differs. The enumerated instruction names every tool call and intermediate table; the goal-only instruction states each goal's end state and withholds the decomposition.
+| H50 (steps) | null | 3385.6 |  |
+| R_Con | 0.923 | 0.876 |  |
+Paired on 48 (task, k, temperature) cells. Same tasks, same seeds, same checkers — only the instruction's level of guidance differs. The enumerated instruction names every tool call and intermediate table; the goal-only instruction states each goal's end state and withholds the decomposition.
 
 Not included in `R_Rob`: this is a specification regime, not a perturbation.
 
@@ -101,7 +101,7 @@ Failure modes — enumerated: `{}`; goal-only: `{"step_limit": 1}`
 | mean actions/episode | 22.0 | 17.3 |  |
 | rollbacks/episode | 0.000 | 0.875 |  |
 | tokens/episode, cells both completed (n=34) |  |  | 0.99x |
-Paired on 48 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 122 control-only, 0 intervention-only.
+Paired on 48 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 144 control-only, 0 intervention-only.
 
 Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 14}`
 
@@ -109,7 +109,7 @@ Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 14}`
 
 ---
 
-_Generated from `results/metrics.json` (git `e717d7c`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `adde9ae`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 
