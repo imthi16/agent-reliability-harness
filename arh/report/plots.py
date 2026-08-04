@@ -247,10 +247,15 @@ def spec_regime_horizon(metrics: dict, out_path: Path) -> Path | None:
             continue
         all_buckets |= set(observed)
         buckets = sorted(observed)
+        # The two regimes agree at 1.000 over most of the range, so a plain
+        # overplot hides the enumerated line entirely and reads as missing data.
+        # The wider dashed line underneath stays visible through the overlap.
         ax.plot(buckets, [observed[b] for b in buckets], color=SERIES[idx],
-                linewidth=2.0, marker="o" if idx == 0 else "s", markersize=7,
+                linewidth=4.0 if idx == 0 else 2.0,
+                linestyle="--" if idx == 0 else "-", alpha=0.55 if idx == 0 else 1.0,
+                marker="o" if idx == 0 else "s", markersize=9 if idx == 0 else 7,
                 markeredgecolor=SURFACE, markeredgewidth=1.4, label=f"{label}  s(B)",
-                zorder=3)
+                zorder=2 if idx == 0 else 3)
         for b in buckets:
             ax.annotate(f"{observed[b]:.2f}", (b, observed[b]),
                         textcoords="offset points", xytext=(0, 10), color=INK,
@@ -268,6 +273,7 @@ def spec_regime_horizon(metrics: dict, out_path: Path) -> Path | None:
     ax.set_xscale("log")
     ax.set_xticks(buckets)
     ax.set_xticklabels([str(b) for b in buckets])
+    ax.minorticks_off()   # log minor ticks (6x10^0, 3x10^1) collide with the buckets
     ax.set_ylim(-0.05, 1.08)
     subtitle = (f"s(B) = pass^1 within bucket B · same tasks, seeds and checkers; "
                 f"only the instruction's guidance differs\n" + "   ·   ".join(notes))

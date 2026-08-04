@@ -131,6 +131,114 @@ built.
   by `arh report` as "Task specification: enumerated vs goal-only".
 - ~1,792 model calls, ~$1.01 notional (total ~$6.07 against the $10 cap).
 
-## 5. Results
+## 5. Results (interim — 26/48 episodes, 2026-08-04)
 
-_Not yet read out. The arm was collecting when this file was committed._
+The sitting stopped cleanly on quota at exit 3 with 22 episodes left (`files-b20`
+k2/k3, `files-b40`, all of `orders`). **The `pipeline` domain is complete at
+16/16**, and it is the only domain where the horizon is preserved (see §5b), so
+it carries the result.
+
+### The hypothesis is refuted
+
+| Prediction | Outcome | |
+|---|---|---|
+| `pass^1` down 10–40 pts | **−6.2 pts** (1.000 → 0.938) | refuted, far smaller |
+| `pass^4` down more than `pass^1` | −25.0 vs −6.2 pts | confirmed, but see below |
+| `p̂ < 1`, finite `H50` | `p̂ = 0.9993`, `H50 = 1024 steps` | refuted in substance |
+| `s(B)` monotonically decreasing | **inverted** — only B=5 fails | refuted |
+| worst bucket b40 | worst bucket is **b05**; b40 is 4/4 | refuted |
+| dominant failure `checker_failed` | **all** failures `step_limit` | refuted |
+| `C_out < 1` | 0.827 vs 0.915 enumerated | confirmed |
+| `n_actions` up | pipeline 1.09–1.50×; **files 0.48×** | mixed, see §5b |
+
+```
+pipeline, goal-only, 16/16 episodes
+  pass^1 0.938   pass^2 0.875   pass^3 0.812   pass^4 0.750
+  s(B):  B=5 0.750   B=10 1.000   B=20 1.000   B=40 1.000
+  p̂ = 0.9993      H50 = 1024 steps
+```
+
+**The `pass^k` drop is real and is not horizon decay.** Every point of it comes
+from one task — `pipeline-b05-t1` at 3/4 — and B=10, 20 and 40 are unanimous.
+Excluding B=5, the arm is a total null:
+
+```
+pipeline, goal-only, B in {10, 20, 40}, 12/12 episodes
+  pass^1 = pass^2 = pass^3 = pass^4 = 1.000     s(B) = 1.000 everywhere    C_out = 1.000
+```
+
+The agent plans a **40-step, 8-goal chained decomposition, choosing and tracking
+every intermediate name itself, 4 times out of 4** (44–49 actions against a
+40-step canonical trace). Withholding the recipe did not make it unreliable.
+
+### The pre-specified void condition fired, and the cause is not the wording
+
+§1 declared the arm void if failures were `step_limit`-dominated at low buckets,
+on the theory that this would indicate an ambiguous goal instruction. The
+condition is literally met — the single failure is `step_limit` at the lowest
+bucket. On inspection the cause is **not** ambiguity:
+
+- The failing run reached `... aggregate -> get_table -> get_table` and was cut
+  off one action before the final `sort_table`. It had the right plan.
+- The other three runs of that task completed the same plan in 10, 11 and 12
+  actions against a cap of exactly 12.
+- The identical cap-hit occurs in the `prompt` and `fault` arms, which use the
+  **enumerated** wording. All four non-intervention failures in the entire study
+  are this task at `n_actions = cap = 12`.
+
+So the defect is the shared step budget (`MAX_STEP_FACTOR = 2.5` is proportional
+while exploration overhead is additive, making B=5 the only squeezed bucket), not
+this arm's instructions. **The B=5 cell is therefore declared void across all
+arms**, and the goal arm is read on B ∈ {10, 20, 40}, where it is a clean null.
+The goal wordings were not touched, per §2 control 7.
+
+### Conclusion
+
+Two independent attempts to induce a `pass^k` collapse in an untreated arm have
+now failed: paraphrasing (`R_prompt = 0.958`) and withholding the decomposition
+entirely. On this suite, at B ≤ 40, with `gemini-3.1-flash-lite` at
+`thinking_level=low`, **there is no horizon-driven reliability collapse to
+measure.** The pre-specified null in §1 applies: the honest headline is "no
+collapse measurable at B ≤ 40 on 12 mock-tool tasks", not a collapse number.
+
+This is not a negative result about the harness. The harness measured a real
+`pass^k` drop (−18.8 pts) and its own horizon fit is what exposed the drop as an
+artifact of one brittle cell rather than compounding — `p̂ = 0.9993` and a flat
+`s(B)` say plainly that `p^n` is not operating here. A study reporting only
+`pass^1 → pass^4` would have published that 18.8 points as a horizon collapse.
+That is precisely the discrimination the 12-slot profile exists to provide, and
+it is worth more to this repo than a collapse number would have been.
+
+## 5b. Declared post-hoc design flaw, found 2026-08-04 AFTER first read-out
+
+**The controls in §2 do not hold the required step count constant, and in the
+`files` domain they fail to.** §2 claims same tasks, same seeds, same checkers —
+all true — but the enumerated instruction *also* forces B tool calls by naming B
+of them, while the goal instruction demands only an end state. Where the checker
+pins a final artifact that can be produced more directly, the agent takes the
+shorter route:
+
+| task | B | enumerated actions | goal actions | ratio |
+|---|---|---|---|---|
+| files-b05-t1 | 5 | 8.0 | 4.5 | **0.56×** |
+| files-b10-t1 | 10 | 15.0 | 7.2 | **0.48×** |
+| pipeline-b10-t1 | 10 | 14.8 | 14.8 | 1.00× |
+| pipeline-b40-t1 | 40 | 42.5 | 46.5 | 1.09× |
+
+`files` checkers pin the final file's bytes, so the canonical
+`mkdir → grep → write → append → append` collapses into a single write. A
+"10-step" files task becomes a 7-action task, and its bucket label overstates the
+work. `pipeline` is unaffected because a filter/aggregate/sort chain cannot be
+collapsed with the available tools.
+
+Consequence: **`s(B)` from the goal arm is a horizon measurement in `pipeline`
+only.** For `files` — and probably `orders`, unmeasured — the goal regime makes
+tasks *easier and shorter*, not harder, so a cross-domain `p̂` would mix a
+preserved horizon with a compressed one. The `spec_regimes` block in
+`metrics.json` pools all domains and is reported as such; the horizon claim above
+is restricted to `pipeline` and stated that way.
+
+This was not anticipated in §2 and is recorded here as a post-hoc discovery
+rather than folded silently into the ex-ante controls. Fixing it would mean
+per-domain tool granularity or step-count-preserving goal wordings — a redesign,
+not a patch, and not done here.

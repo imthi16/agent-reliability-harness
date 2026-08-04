@@ -825,6 +825,9 @@ tolerance of tool faults. Both perturbations add a few actions; only at B=5 does
 that cross a cliff. The numbers are real and correctly computed — what they
 measure is not what their names suggest.
 
+**Superseded in part by the goal-arm read-out below**, which shows this artifact
+also accounts for the entire `pass^k` drop in the new arm.
+
 **Not fixed, deliberately.** Raising `MAX_STEP_FACTOR`, or making it additive
 (`2.5 × B + c`), would very likely take all four failures to zero and produce
 `R_prompt = R_fault = 1.000`. It would also make every one of the 240 recorded
@@ -832,3 +835,71 @@ episodes incomparable with anything collected afterwards, since the step budget
 is part of the agent's operating conditions. That is a new campaign, not a patch,
 and it is a call to make deliberately rather than as a side effect of a
 diagnosis. Recorded here as a known measurement artifact in the meantime.
+
+## The goal-only arm: an 18.8-point pass^k drop that is not a collapse (2026-08-04)
+
+Pre-registered in `EXPERIMENT_SPEC_REGIME.md` (written with 0 episodes on disk).
+The sitting stopped cleanly on quota at exit 3 — 24 episodes, 493 calls, 3
+discarded attempts named in the ledger, 22 left (`files-b20` k2/k3, `files-b40`,
+all of `orders`). **`pipeline` is complete at 16/16** and carries the result.
+
+**The hypothesis was that withholding the decomposition would induce the collapse
+the enumerated baseline cannot show. It did not.**
+
+```
+pipeline, goal-only, 16/16
+  pass^1 0.938  pass^2 0.875  pass^3 0.812  pass^4 0.750     <- looks like a collapse
+  s(B):  B=5 0.750   B=10 1.000   B=20 1.000   B=40 1.000    <- but it is inverted
+  p̂ = 0.9993        H50 = 1024 steps
+```
+
+`pass^1 → pass^4` falls 18.8 points, and **not one point of it is horizon decay.**
+The entire drop is `pipeline-b05-t1` at 3/4; B=10, 20 and 40 are unanimous.
+Drop the B=5 cell and the arm is a total null — 12/12, `pass^k = 1.000` flat,
+`C_out = 1.000`, `s(B) = 1.000` at 10, 20 and 40.
+
+The headline fact is the one the prediction got most wrong: **the agent plans a
+40-step, 8-goal chained decomposition — choosing and tracking every intermediate
+name itself — 4 times out of 4**, in 44–49 actions against a 40-step canonical
+trace. Six of the eight ex-ante predictions are refuted (`EXPERIMENT_SPEC_REGIME.md`
+§5 has the table); the worst bucket was predicted to be b40 and is b05.
+
+**The pre-specified void condition fired, and its stated cause was wrong.** §1
+declared the arm void on `step_limit`-dominated failures at low buckets, on the
+theory that this would mean an ambiguous goal wording. The condition is met, but
+the wording is not the cause: the failing run had the right plan and was cut off
+one action before its final `sort_table`, its three siblings finished the same
+plan in 10–12 actions against a cap of 12, and the identical cap-hit occurs in
+the `prompt` and `fault` arms which use the *enumerated* wording. So the B=5 cell
+is declared void **across all arms**, not the goal arm, and the goal arm is read
+on B ∈ {10, 20, 40}. The wordings were not touched.
+
+**A design flaw in the arm, declared post-hoc** (§5b). The controls held tasks,
+seeds and checkers constant but not the *required step count*. The enumerated
+instruction forces B calls by naming B of them; the goal instruction demands only
+an end state. In `files`, whose checkers pin the final bytes, the canonical
+`mkdir → grep → write → append → append` collapses into one write — `files-b10-t1`
+runs in **7.2 actions against the enumerated arm's 15.0 (0.48×)**. So in that
+domain the goal regime makes tasks *easier and shorter*, and the bucket label
+overstates the work. `pipeline` is immune (1.09–1.50×) because a
+filter/aggregate/sort chain cannot be collapsed. The horizon claim is therefore
+restricted to `pipeline`; the pooled `spec_regimes` block mixes both and is
+labelled as such.
+
+**Where this leaves the study.** Two independent attempts to produce a `pass^k`
+collapse in an untreated arm have now failed — paraphrasing (`R_prompt = 0.958`)
+and withholding the recipe entirely. On this suite, at B ≤ 40, with
+`gemini-3.1-flash-lite` at `thinking_level=low`, there is no horizon-driven
+collapse to measure, and the honest headline is that sentence rather than a
+number. The remaining levers are all *new campaigns*, not increments: the `full`
+config, a harder suite, or a step budget that is not proportional.
+
+What the harness did do is discriminate. It measured a genuine 18.8-point
+`pass^k` drop and its own horizon fit is what proved the drop an artifact of one
+brittle cell rather than compounding — `p̂ = 0.9993` and a flat `s(B)` say plainly
+that `p^n` is not operating. **An evaluation reporting only `pass^1 → pass^4`
+would have published those 18.8 points as a horizon collapse.** That is the same
+accuracy-vs-reliability discrimination this repo exists to demonstrate, arrived at
+from the opposite direction, and it is worth more here than a collapse number.
+
+Resume with `uv run arh campaign --config smoke --yes` — 22 goal episodes remain.
