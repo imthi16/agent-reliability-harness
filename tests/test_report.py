@@ -197,7 +197,7 @@ def test_report_survives_a_metrics_file_with_every_slot_null(tmp_path):
     report = tables.render_from_file(path)
     assert "null" in report
     assert plots.render_from_file(path, tmp_path) == {
-        "pass_k_curve": None, "horizon_decay": None,
+        "pass_k_curve": None, "horizon_decay": None, "spec_regime_horizon": None,
         "metric_profile": None, "intervention_delta": None,
     }
 

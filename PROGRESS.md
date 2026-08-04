@@ -771,3 +771,64 @@ Zero failures anywhere in b10, b20 or b40, under either perturbation. So `pipeli
 Also worth recording: `thinking_level` is already `low` across all 240 episodes, so the obvious knob for making the task harder is **already turned down**. The remaining levers are the `full` config (36 tasks, K=8, T∈{0.0,0.7}), the `struct` arm, or a harder suite — not thinking budget.
 
 **Next: make the collapse appear in an untreated arm, or establish that it does not on this suite and say so.** That is the open item; it is a study-design question now, not a collection one.
+
+## Every failure in the study is one step cap, and R_prompt/R_fault are partly artifacts (2026-08-04)
+
+Found while diagnosing why the baseline never collapses. Across **all four
+non-intervention failures in the entire study**, spanning three different arms:
+
+```
+pipeline-b05-t1  prompt  k1  step_limit  n_actions=12  cap=12
+pipeline-b05-t1  prompt  k2  step_limit  n_actions=12  cap=12
+pipeline-b05-t1  fault   k0  step_limit  n_actions=12  cap=12
+pipeline-b05-t1  goal    k3  step_limit  n_actions=12  cap=12
+```
+
+Same task, same bucket, same failure mode, and `n_actions` equal to the cap
+exactly. **There is not a single `checker_failed` anywhere in the untreated
+data.** This agent never gets the answer wrong on this suite; it only ever runs
+out of steps, and only on the one task whose budget is tightest.
+
+The goal-arm trajectory for the failing run settles it — it was one action short:
+
+```
+k3 (failed):  load_dataset -> filter_rows x3 -> get_table -> filter_rows ->
+              get_table -> filter_rows x2 -> aggregate -> get_table -> get_table   [cut]
+k0 (passed):  ... -> aggregate -> get_table -> get_table -> sort_table             [10 actions]
+canonical:    load_dataset -> filter_rows -> filter_rows -> aggregate -> sort_table [5]
+```
+
+k3 had completed the aggregate and was inspecting state before the final
+`sort_table`. It was not lost and it was not thrashing; it was truncated.
+
+**The cause is that the step budget scales but the overhead does not.**
+`MAX_STEP_FACTOR = 2.5` makes the cap proportional to the bucket, while the
+exploration overhead any perturbation adds is roughly *additive* (~+4 to +6
+actions for probing filter predicates and re-reading intermediates). So headroom
+shrinks as the bucket shrinks, and B=5 is the only bucket at risk:
+
+| B | required | cap | goal-arm mean actions | headroom used |
+|---|---|---|---|---|
+| 5 | 5 | 12 | 11.2 | **93%** |
+| 10 | 10 | 25 | 14.8 | 59% |
+| 20 | 20 | 50 | 25.8 | 52% |
+
+At B=10 the goal arm uses *exactly* the same mean actions as the enumerated
+baseline (14.8 vs 14.8) — the overhead has already vanished. Only B=5 is
+squeezed, and it is squeezed against a cap of 12.
+
+**This revises the entry above it.** `R_Rob = 0.969` was read there as "one
+brittle 5-step task diluted across twelve". The truer statement is that
+`R_prompt = 0.958` and `R_fault = 0.979` are substantially measuring
+**step-budget headroom on a single task**, not brittleness to rewording or
+tolerance of tool faults. Both perturbations add a few actions; only at B=5 does
+that cross a cliff. The numbers are real and correctly computed — what they
+measure is not what their names suggest.
+
+**Not fixed, deliberately.** Raising `MAX_STEP_FACTOR`, or making it additive
+(`2.5 × B + c`), would very likely take all four failures to zero and produce
+`R_prompt = R_fault = 1.000`. It would also make every one of the 240 recorded
+episodes incomparable with anything collected afterwards, since the step budget
+is part of the agent's operating conditions. That is a new campaign, not a patch,
+and it is a call to make deliberately rather than as a side effect of a
+diagnosis. Recorded here as a known measurement artifact in the meantime.

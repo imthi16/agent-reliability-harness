@@ -222,6 +222,63 @@ def horizon_decay(metrics: dict, out_path: Path) -> Path | None:
     return _save(fig, out_path)
 
 
+def spec_regime_horizon(metrics: dict, out_path: Path) -> Path | None:
+    """s(B) under both task-specification regimes on one axis.
+
+    This is the figure that separates the two explanations the goal-only arm
+    admits. If its curve sits *below* the enumerated one but is equally flat, the
+    cost of withholding the decomposition is a fixed planning tax and the `p^n`
+    framing does not apply. If it *falls* with B, compounding is doing real work
+    and the horizon claim has evidence. Both regimes require the same number of
+    tool steps, so the gap is attributable to planning load, not horizon length.
+    """
+    regimes = metrics.get("spec_regimes") or {}
+    series = [("enumerated", regimes.get("enumerated") or {}),
+              ("goal-only", regimes.get("goal_only") or {})]
+    if not all(arm.get("s_by_bucket") for _, arm in series):
+        return None
+
+    fig, ax = plt.subplots(figsize=(7.2, 4.8))
+    all_buckets: set[int] = set()
+    notes = []
+    for idx, (label, arm) in enumerate(series):
+        observed = {int(b): v for b, v in (arm["s_by_bucket"]).items() if v is not None}
+        if not observed:
+            continue
+        all_buckets |= set(observed)
+        buckets = sorted(observed)
+        ax.plot(buckets, [observed[b] for b in buckets], color=SERIES[idx],
+                linewidth=2.0, marker="o" if idx == 0 else "s", markersize=7,
+                markeredgecolor=SURFACE, markeredgewidth=1.4, label=f"{label}  s(B)",
+                zorder=3)
+        for b in buckets:
+            ax.annotate(f"{observed[b]:.2f}", (b, observed[b]),
+                        textcoords="offset points", xytext=(0, 10), color=INK,
+                        fontsize=8.5, ha="center")
+        p_hat = arm.get("p_hat")
+        if p_hat is not None:
+            notes.append(f"{label}: p̂ = {p_hat:.3f}"
+                         + (f", H50 = {arm['h50']:.0f}" if arm.get("h50") else ""))
+
+    if not all_buckets:
+        plt.close(fig)
+        return None
+
+    buckets = sorted(all_buckets)
+    ax.set_xscale("log")
+    ax.set_xticks(buckets)
+    ax.set_xticklabels([str(b) for b in buckets])
+    ax.set_ylim(-0.05, 1.08)
+    subtitle = (f"s(B) = pass^1 within bucket B · same tasks, seeds and checkers; "
+                f"only the instruction's guidance differs\n" + "   ·   ".join(notes))
+    _style(ax, title="Success against horizon, by task specification",
+           subtitle=subtitle, xlabel="B (required tool steps)", ylabel="s(B)",
+           title_pad=34)
+    ax.legend(frameon=False, fontsize=8.5, labelcolor=INK_SOFT, ncols=2,
+              loc="lower center", bbox_to_anchor=(0.5, -0.22), columnspacing=1.6)
+    return _save(fig, out_path)
+
+
 # ------------------------------------------------------------ metric profile
 
 
@@ -383,6 +440,8 @@ def render_all(metrics: dict, out_dir: Path) -> dict[str, Path | None]:
     return {
         "pass_k_curve": pass_k_curve(metrics, out_dir / "pass_k_curve.png"),
         "horizon_decay": horizon_decay(metrics, out_dir / "horizon_decay.png"),
+        "spec_regime_horizon": spec_regime_horizon(
+            metrics, out_dir / "spec_regime_horizon.png"),
         "metric_profile": metric_profile(metrics, out_dir / "metric_profile.png"),
         "intervention_delta": intervention_delta(
             metrics.get("intervention"), out_dir / "intervention_delta.png"),
