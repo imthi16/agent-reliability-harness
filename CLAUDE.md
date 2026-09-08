@@ -19,13 +19,14 @@ Owner: Mohamed Imthiyas — Full Stack AI Engineer (LangGraph/LangSmith/FastAPI/
 | 0 audit | done | `AUDIT.md` |
 | 1 task suite | done | `arh run --dry-run` lists 12 (smoke) / 36 (full) tasks |
 | 2 agent + runner | done | replay-driven runner tests; 2 real Gemini episodes in `results/raw/` |
-| 3 metrics | done | 43 metric tests vs hand-computed fixtures; `arh metrics` emits `results/metrics.json` |
-| 4 baseline campaign | **collected, headline absent** | smoke campaign complete: 240/240 episodes, all 5 arms 48/48. But baseline shows **no collapse** — see below |
+| 3 metrics | done | metric tests vs hand-computed fixtures; `arh metrics` emits `results/metrics.json` |
+| 4 baseline campaign | **collected, headline absent** | smoke campaign complete: 288/288 episodes, all 6 default arms 48/48. Baseline shows **no collapse** — see below |
 | 5 intervention | done | both variants ran 48/48; intervention loses 18.8 pts of accuracy and is not cheaper; `intervention_by_variant` in `metrics.json` |
 | 6 report | done | README + 4 plots regenerated from `metrics.json`; repro verified from a clean clone with no API key |
 | 7 stretch | `R_struct` done, unrun | struct arm wired and tested; excluded from `DEFAULT_ARMS` (opt in via `--arms`). Safety judge / Inspect AI / τ-bench not started |
+| spec regime (post-Phase-6) | run, hypothesis refuted | `goal` arm 48/48; `EXPERIMENT_SPEC_REGIME.md` + `spec_regimes` in `metrics.json` |
 
-264 tests green. Built: `config.py`, `tasks/**`, `agent/{tools,graph,models,confidence,replay}.py`, `runner/{record,episode,orchestrate}.py`, `metrics/**`, `intervention/{verifier,checkpointer,rollback}.py`, `report/{plots,tables}.py`, `cli.py`. Everything in the Repo layout below now exists.
+285 tests green (~18s). Built: `config.py`, `tasks/**`, `agent/{tools,graph,models,confidence,replay,keys}.py`, `runner/{record,episode,orchestrate,tracing}.py`, `metrics/**`, `intervention/{verifier,checkpointer,rollback}.py`, `report/{plots,tables}.py`, `cli.py`. Everything in the Repo layout below exists, plus three modules the layout does not mention: `agent/keys.py` (ordered credentials + rotation across independent daily quota pools; a key value must never reach output — use `label()`, never the key), `agent/replay.py` (trace-driven fake model, which is how the runner is tested without an API key), and `runner/tracing.py` (LangSmith project naming; `langsmith_project` is stamped only when tracing is actually configured — never derive it from (config, condition, sha) unconditionally, that fabricates a traceability claim).
 
 **Phase 6 invariants:** `arh report` reads `metrics.json`, never raw episodes, so a figure cannot disagree with a recorded metric. Nulls render as the words "not measured" / `null` — never as a zero bar, which would read as a measured score the harness never took. The 12-slot profile is **bars, not the radar the layout below mentions**: a null has no position on a radial axis and would drag the polygon toward zero.
 
@@ -33,14 +34,22 @@ Owner: Mohamed Imthiyas — Full Stack AI Engineer (LangGraph/LangSmith/FastAPI/
 
 **Phase 5 invariant that must not be relaxed:** the step verifier is constructed from `(domain, instruction)` and never from a `Task`. Giving it `task.solution` / `task.checker` / `task.min_steps` turns it into an oracle and makes the measured `pass^k` gain meaningless while looking exactly like a real result. Two tests pin it behaviourally: a canonical trajectory rolls back 0 times, and an agent that stops early still fails.
 
-**The smoke campaign is finished — nothing is pending.** `arh campaign --dry-run` reports 0 across all five arms. $5.06 notional of the $10 cap. Do not "resume" it; there is nothing to collect. The free tier allows **500 requests/day per model** (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, read off a live 429 — the `retryDelay` field is misleading, the pool refills daily), and 3 key pools are configured, so a sitting spends ~3× that. `scripts/daily_campaign.sh` remains the cron wrapper for any new arm; prefer `arh campaign` over `arh run`, which does one arm and wastes the rest of the day's pool. See PROGRESS.md for measured per-bucket costs (a B=40 episode costs 4.6× a B=5 one).
+**The smoke campaign is finished — nothing is pending.** `arh campaign --dry-run` reports 0 across all six default arms (`baseline`, `intervention`, `intervention_loc`, `prompt`, `fault`, `goal` — defined in `orchestrate.py::ARMS`), 48/48 each, 288 episodes. $6.17 notional of the $10 cap. The only uncollected arm is the Phase-7 `struct` stretch (~1,400 calls, i.e. ~3 more days), opt-in via `--arms ...,struct`. Do not "resume" it; there is nothing to collect. The free tier allows **500 requests/day per model** (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, read off a live 429 — the `retryDelay` field is misleading, the pool refills daily), and 3 key pools are configured, so a sitting spends ~3× that. `scripts/daily_campaign.sh` remains the cron wrapper for any new arm — **schedule it every ~4 hours, not once a day**: the pool resets at midnight Pacific, which drifts against local time with US DST, so a fixed daily entry can land in the already-drained window forever (exit 3, no work). Prefer `arh campaign` over `arh run`, which does one arm and wastes the rest of the pool. Exit codes: 3 = quota gone, come back later; 4 = another sitting holds the lock. See PROGRESS.md for measured per-bucket costs (a B=40 episode costs 4.6× a B=5 one).
 
-**THE OPEN PROBLEM: the baseline does not collapse, and that is the one number this repo exists to produce.** Baseline is 48/48 — `pass^1 = pass^4 = 1.000`, `s(B) = 1.000` flat from B=5 to B=40, variance 0.0 per bucket, `p̂ = 1.0`, `H50 = null`, `headline.delta_points = 0.0`. The only `pass^k` collapses in the dataset are inside *treated* arms (localized 0.812 → 0.667), which measures the treatment, not the agent. More smoke episodes cannot fix this — the arm is complete. Constraints on any fix:
+**THE OPEN PROBLEM: the baseline does not collapse, and that is the one number this repo exists to produce.** Baseline is 48/48 — `pass^1 = pass^4 = 1.000`, `s(B) = 1.000` flat from B=5 to B=40, variance 0.0 per bucket, `p̂ = 1.0`, `H50 = null`, `headline.delta_points = 0.0`. The only `pass^k` collapses in the dataset are inside *treated* arms (localized 0.812 → 0.667), which measures the treatment, not the agent. More smoke episodes cannot fix this — the arm is complete.
 
-- `thinking_level` is already `low` in all 240 episodes. It is **not** an available lever; the obvious knob is already turned down.
+**Two independent attempts to produce a collapse in an *untreated* arm have now failed.** (a) Paraphrasing: `R_prompt = 0.958`. (b) The `goal` spec regime — same recipes, same checkers, decomposition and intermediate names withheld (`wordings.render_goal_instruction`, `GOAL_SEGMENTS`) — accuracy 0.979, `p̂ = 0.9993`, `s(B)` flat at 10/20/40. Its 18.8-pt `pass^1→pass^4` drop in `pipeline` is one brittle B=5 cell, not compounding, and the harness's own horizon fit is what proved that. Two findings from it that constrain future work:
+
+- **The B=5 cell is declared void across all arms**, not just `goal`: the failures there are step-cap hits (`MAX_STEP_FACTOR = 2.5` gives a cap of 12), which also occur under the enumerated wording in `prompt`/`fault`. Read the goal arm on B ∈ {10, 20, 40}.
+- **The goal regime does not hold required step count constant.** In `files`, whose checkers pin final bytes, a 5-step canonical segment collapses into one write (0.48× the enumerated arm's actions), so the bucket label overstates the work. Horizon claims from that arm are restricted to `pipeline` (1.09–1.50×); the pooled `spec_regimes` block mixes domains and is labelled as such.
+
+Constraints on any further attempt:
+
+- `thinking_level` is already `low` in all 288 episodes. It is **not** an available lever; the obvious knob is already turned down.
 - Only `T=0.7` has been run. `T0` is unexercised, but lower temperature makes the agent *more* consistent, not less.
-- Raising difficulty by editing tool semantics or `_build_one` **regenerates every task and invalidates all 240 recorded episodes** (see the Phase 1 invariants). Any such change is a new campaign, not an increment, and must be noted in PROGRESS.md.
+- Raising difficulty by editing tool semantics or `_build_one` **regenerates every task and invalidates all 288 recorded episodes** (see the Phase 1 invariants). Any such change is a new campaign, not an increment, and must be noted in PROGRESS.md.
 - Do not manufacture the collapse by weakening the agent until the curve looks right. "This suite is too easy for this agent to show horizon decay" is a publishable finding; a tuned-until-it-collapses number is not.
+- The remaining levers are all **new campaigns**, not increments: the `full` config, a harder suite, or a step budget that is not proportional to the bucket. Each needs explicit human authorization and a PROGRESS.md entry.
 
 ## Commands
 
@@ -48,7 +57,7 @@ Owner: Mohamed Imthiyas — Full Stack AI Engineer (LangGraph/LangSmith/FastAPI/
 
 ```bash
 uv sync                                  # create .venv from uv.lock
-uv run pytest -q                         # full test suite (~0.5s, no API key needed)
+uv run pytest -q                         # full test suite (285 tests, ~18s, no API key needed)
 uv run pytest tests/test_tasks.py -q     # one file
 uv run pytest tests/test_tasks.py::test_hand_trace_files_b05_t1 -q   # one test
 uv run arh audit                         # suite size + what artifacts exist on disk
@@ -59,11 +68,17 @@ uv run arh run --dry-run --config full   # 36 tasks -> 576 baseline episodes
 uv run python -m arh.tasks.perturb.build_paraphrases   # regenerate paraphrases.json
 uv run arh experiment --dry-run          # project the intervention arm
 uv run arh experiment --compare-only     # paired before/after table from disk, spends nothing
+uv run arh metrics --from results/raw --out results/metrics.json   # recompute every number
+uv run arh report --inject README.md     # refresh figures + the README's ARH block
+uv run arh campaign --arms baseline,goal --dry-run   # subset of arms
+bash scripts/daily_campaign.sh           # one unattended sitting (locks, then metrics + report)
 ```
 
 There is no linter/formatter configured; match surrounding style (`from __future__ import annotations`, module docstring stating the invariant the module guarantees).
 
-Any run beyond `--config smoke` needs explicit human authorization (print projected episodes + budget first). The smoke study cost $5.06 notional; `full` is 36 tasks × K=8 × 2 temps and is a different order of magnitude.
+CI (`.github/workflows/ci.yml`, no credentials by design) runs the suite, recomputes metrics from the committed sample episode, renders the report from committed `metrics.json`, and fails if `paraphrases.json` is out of sync with `wordings.py`. Keep all four passing without an API key.
+
+Any run beyond `--config smoke` needs explicit human authorization (print projected episodes + budget first). The smoke study cost $6.17 notional against a raised $10 cap (`ARH_BUDGET_USD` defaults to 5.0 in `config.py`); `full` is 36 tasks × K=8 × 2 temps and is a different order of magnitude.
 
 ---
 
@@ -77,7 +92,7 @@ Any run beyond `--config smoke` needs explicit human authorization (print projec
 
 **Horizon buckets are compositions, by construction.** A bucket-B task chains `B // 5` five-step segments. Segment 1 uses the opener template (`P1`/`F1`/`O1`), segments 2+ use the chained template (`P2`/`F2`/`O2`) which consumes the previous segment's output (`report{k-1}`, `/out{k-1}/report{k-1}.txt`, the archived order's sku). Dependency is the experiment: one wrong intermediate poisons everything downstream.
 
-**One `recipe` drives both instruction and ground truth.** `_build_one` emits `Recipe = [(template_key, params)]`; `wordings.render_instruction` formats it at wording index 0 (canonical) or 1–3 (paraphrases). So a new domain = new segment templates in `wordings.py` (**4 wordings each, same `{params}`**) + a `suite_*.py` that emits matching recipes and traces.
+**One `recipe` drives both instruction and ground truth.** `_build_one` emits `Recipe = [(template_key, params)]`; `wordings.render_instruction` formats it at wording index 0 (canonical) or 1–3 (paraphrases). So a new domain = new segment templates in `wordings.py` (**4 wordings each, same `{params}`**), a matching `GOAL_SEGMENTS` entry + `GOAL_PREAMBLES` line for the goal regime (`render_goal_instruction` — same recipe, same ground truth, decomposition withheld), and a `suite_*.py` that emits matching recipes and traces.
 
 **paraphrases.json is generated and committed, and tested for staleness.** `test_paraphrases_committed_and_in_sync` rebuilds from the templates and compares. Editing any string in `wordings.py` breaks that test until you re-run `build_paraphrases`. Eval code never regenerates paraphrases at runtime — it reads the committed file.
 
@@ -138,7 +153,8 @@ A CLI-driven harness that:
 - `anthropic` (latest), `langsmith` (latest), `pydantic>=2`, `numpy`, `scipy`, `matplotlib`, `pytest`, `python-dotenv`
 - After first successful install: `uv pip freeze > requirements.lock` and commit. All later runs use the lock.
 - **Provider is Google Gemini** (`ARH_PROVIDER=google`, the default) — chosen because that is the API access available, not for capability reasons. `PROVIDER_MODELS` in `config.py` keeps an `anthropic` row so the swap stays one env var. Never hardcode model strings outside `config.py`.
-- Defaults: agent under test `gemini-3.5-flash`, verifier `gemini-3-pro-preview`; `AGENT_MODEL` / `VERIFIER_MODEL` override. **Do not use `gemini-3.6-flash` as the agent** — it silently ignores `temperature` (LangChain warns, the API does not error), which would collapse the T0 condition into T7 and erase the stochastic-vs-systematic split. `tests/test_config.py` pins this.
+- Defaults (`PROVIDER_MODELS`): agent under test `gemini-3.1-flash-lite`, verifier `gemini-3.5-flash`; `AGENT_MODEL` / `VERIFIER_MODEL` override. The agent model is chosen for **quota** as much as capability — `gemini-3.5-flash` allows only 20 requests/day on the free tier, which one pilot exhausts. **Never make a model in `TEMPERATURE_IGNORING_MODELS` (`gemini-3.6-flash`, `gemini-3.5-flash-lite`) the agent** — they silently discard `temperature` (LangChain warns, the API returns 200), which would collapse the T0 condition into T7 and erase the stochastic-vs-systematic split. `tests/test_config.py` pins this. The agent model also cannot be swapped mid-study without invalidating every collected episode.
+- Multiple credentials: `GOOGLE_API_KEY`, `GOOGLE_API_KEY_2`, `GOOGLE_API_KEY_3`, … (scan stops at the first gap). Rotation only helps when the keys are on *different* Google projects — the 500/day cap is per project per model. 3 pools are configured.
 - Env: `GOOGLE_API_KEY` (or `ANTHROPIC_API_KEY` for the anthropic provider), `LANGSMITH_API_KEY` + `LANGSMITH_TRACING=true`, `ARH_BUDGET_USD` (hard cost cap), `ARH_CONFIG=smoke|full`, `ARH_PROVIDER`. `config.py` calls `load_dotenv()` at import — the provider SDKs read `os.environ`, which pydantic-settings does not populate.
 
 ### Gemini-specific constraints (verified against the live API, Jul 29 2026)
@@ -239,7 +255,8 @@ Report the full curve k = 1..K. Headline = pass^1 vs pass^K.
 
 - `R_prompt`: run with committed paraphrases.
 - `R_fault`: fault wrapper makes each tool call fail transiently ("503, retry") with prob 0.15, deterministic per (episode_seed, step).
-- `R_struct` (stretch): observations rendered as YAML instead of JSON.
+- `R_struct` (stretch): observations rendered as YAML instead of JSON. `struct` is out of `DEFAULT_ARMS`, so `R_struct` is `null` and `R_Rob = mean(R_prompt, R_fault)`.
+- **The `goal` arm is not a robustness perturbation and must never be folded into `R_Rob`.** All four `R_prompt` wordings are enumerated recipes, so `R_prompt` measures brittleness to rewording; the goal regime measures whether the agent can plan at all. Conflating them would also retroactively move an already-reported number. It is reported separately as `spec_regimes` in `metrics.json`.
 - Perturbation runs use K=4 on the smoke task set to control cost.
 
 **Overall** `R = (R_Con + R_Pred + R_Rob)/3`. Also emit the full 12-slot profile table so it maps 1:1 to HAL's methodology page.

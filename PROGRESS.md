@@ -902,4 +902,24 @@ would have published those 18.8 points as a horizon collapse.** That is the same
 accuracy-vs-reliability discrimination this repo exists to demonstrate, arrived at
 from the opposite direction, and it is worth more here than a collapse number.
 
-Resume with `uv run arh campaign --config smoke --yes` — 22 goal episodes remain.
+## Campaign closed: 288/288, and the goal arm's numbers held (2026-09-08)
+
+The 22 goal episodes outstanding above were collected in the 2026-09-07 sitting.
+`uv run arh campaign --dry-run` now reports **0 pending across all six default
+arms** — baseline, intervention, intervention_loc, prompt, fault, goal, 48/48
+each, **288 episodes**, $6.17 notional against the $10 cap. There is nothing left
+to resume. The only uncollected arm is the Phase-7 `struct` stretch, which is out
+of `DEFAULT_ARMS` on purpose (~1,400 calls) and needs `--arms ...,struct`.
+
+**The partial-arm reading above survived completion unchanged.** Recomputed on all
+48 goal episodes, `pipeline` is still `pass^1 0.938 / 0.875 / 0.812 / pass^4 0.750`
+off the single `pipeline-b05-t1` cell at 3/4, and `files` and `orders` are both
+16/16 with `pass^k = 1.000` flat. Arm totals: accuracy 0.979, `p̂ = 0.9998`,
+`H50 = 3386` steps, one `step_limit` failure. So the 2026-08-04 entry needs no
+correction — the 18.8-point drop is still one brittle B=5 cell in one domain, and
+`s(B)` is still 1.000 at B=10, 20 and 40.
+
+Nothing about the open problem moves: on this suite, at B <= 40, with
+`gemini-3.1-flash-lite` at `thinking_level=low`, there is no horizon-driven
+collapse in an untreated arm. The remaining levers are new campaigns, not
+increments.
