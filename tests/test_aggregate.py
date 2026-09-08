@@ -5,6 +5,7 @@ reported number from committed fixtures with no provider access.
 """
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -148,6 +149,60 @@ def test_metrics_are_deterministic(tmp_path, suite):
     b = compute_metrics(records)
     for key in ("pass_k", "consistency", "predictability", "R"):
         assert a[key] == b[key]
+
+
+def test_sample_episode_file_is_not_stale():
+    """The committed excerpt must be a copy of real records, not a variant of them.
+
+    `results/raw/` is a directory, so the documented `arh metrics` globs both
+    `episodes.jsonl` and `sample_episode.jsonl`, and `read_records` dedupes on
+    `episode_id` keeping the *last* write -- which, alphabetically, is the
+    sample's. So a stale sample silently overrides measured data.
+
+    That is not hypothetical: the committed sample predated
+    `scripts/backfill_cost.py` and still carried `cost_usd: null`, stripping the
+    cost from 2 of the 48 baseline episodes before `C_res` was computed and
+    moving `R` in the fourth decimal, with no error anywhere.
+
+    Regenerate with `uv run python scripts/refresh_sample_episode.py`.
+    """
+    raw = Path(__file__).resolve().parent.parent / "results" / "raw"
+    sample_path, episodes_path = raw / "sample_episode.jsonl", raw / "episodes.jsonl"
+    if not (sample_path.exists() and episodes_path.exists()):
+        pytest.skip("no committed campaign data in this checkout")
+
+    episodes = {}
+    for line in episodes_path.read_text().splitlines():
+        if line.strip():
+            record = json.loads(line)
+            episodes[record["episode_id"]] = record
+
+    sample = [json.loads(l) for l in sample_path.read_text().splitlines() if l.strip()]
+    assert sample, "the sample must contain at least one episode"
+    for record in sample:
+        counterpart = episodes.get(record["episode_id"])
+        assert counterpart is not None, (
+            f"{record['episode_id']} is in the sample but not in episodes.jsonl")
+        assert record == counterpart, (
+            f"{record['episode_id']} is stale in sample_episode.jsonl; "
+            f"re-run scripts/refresh_sample_episode.py")
+
+
+def test_directory_and_file_reads_agree_on_the_baseline_profile():
+    """Reading the directory must not give different numbers than the campaign file.
+
+    The guard on the bug above, stated as the property that actually matters: a
+    reader following the documented command gets the same profile either way.
+    """
+    raw = Path(__file__).resolve().parent.parent / "results" / "raw"
+    if not (raw / "episodes.jsonl").exists():
+        pytest.skip("no committed campaign data in this checkout")
+
+    from_dir = compute_metrics(read_records(raw))
+    from_file = compute_metrics(read_records(raw / "episodes.jsonl"))
+    assert from_dir["consistency"] == from_file["consistency"]
+    assert from_dir["dimensions"] == from_file["dimensions"]
+    assert from_dir["R"] == from_file["R"]
 
 
 def test_empty_input_is_reported_not_crashed():
