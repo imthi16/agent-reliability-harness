@@ -75,6 +75,37 @@ def test_intervention_figure_renders_once_both_arms_exist(metrics_with_intervent
     assert out is not None and out.exists()
 
 
+def test_false_positive_figure_needs_both_panels(metrics, tmp_path):
+    """The figure's whole claim is the pass^k drop *next to* the flat s(B).
+
+    One panel alone is either an unrefuted collapse or a bare horizon curve, so a
+    partial spec_regimes block must render nothing rather than half an argument.
+    """
+    assert "spec_regimes" not in metrics or not metrics.get("spec_regimes")
+    assert plots.false_positive(metrics, tmp_path / "fp.png") is None
+
+    pass_k_only = {"spec_regimes": {"goal_only": {"pass_k": {"1": 0.98, "2": 0.92}}}}
+    assert plots.false_positive(pass_k_only, tmp_path / "fp.png") is None
+    assert not (tmp_path / "fp.png").exists()
+
+
+def test_false_positive_figure_renders_from_both_series(tmp_path):
+    metrics = {
+        "n_baseline_episodes": 48,
+        "conditions": {"agent_models": ["gemini-3.1-flash-lite"]},
+        "spec_regimes": {
+            "enumerated": {"pass_k": {"1": 1.0, "2": 1.0, "3": 1.0, "4": 1.0}},
+            "goal_only": {
+                "pass_k": {"1": 0.979, "2": 0.958, "3": 0.938, "4": 0.917},
+                "s_by_bucket": {"5": 0.917, "10": 1.0, "20": 1.0, "40": 1.0},
+                "p_hat": 0.9998, "h50": 3386,
+            },
+        },
+    }
+    out = plots.false_positive(metrics, tmp_path / "fp.png")
+    assert out is not None and out.exists() and out.stat().st_size > 0
+
+
 def test_profile_figure_renders_when_only_some_slots_are_null(metrics, tmp_path):
     """R_Rob is null here; the figure must still render and label it, not skip."""
     assert metrics["dimensions"]["R_Rob"] is None
@@ -198,7 +229,7 @@ def test_report_survives_a_metrics_file_with_every_slot_null(tmp_path):
     assert "null" in report
     assert plots.render_from_file(path, tmp_path) == {
         "pass_k_curve": None, "horizon_decay": None, "spec_regime_horizon": None,
-        "metric_profile": None, "intervention_delta": None,
+        "false_positive": None, "metric_profile": None, "intervention_delta": None,
     }
 
 

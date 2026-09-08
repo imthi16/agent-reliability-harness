@@ -9,18 +9,43 @@ report `pass@1` measure the best case of a distribution and say nothing about it
 spread, which is exactly what matters when an agent runs unattended. This repo
 independently reimplements the Princeton HAL agent-reliability metric profile
 ([arXiv:2602.16666](https://arxiv.org/abs/2602.16666)) on a custom LangGraph
-agent, measures the `pass^k` collapse and the horizon decay curve directly, and
-then tests whether a checkpoint + verifier-gated rollback intervention recovers
-any of it.
+agent to measure **whether** that compounding actually shows up — and to tell a
+real horizon collapse apart from a `pass^k` drop that only looks like one.
 
-> **Status: campaign in progress.** The harness is complete, with CI green and no
-> API credentials required. The Gemini free tier allows 500 requests/day/model
-> (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, read off a live 429) and
-> the study needs ~5,700, so it runs as ~12 unattended daily sittings. **Every
+On this suite it did not show up. The interesting result is what happened next:
+the harness produced a `pass^k` drop that looked exactly like a horizon collapse,
+and its own horizon fit refuted it.
+
+> **Status: campaign closed.** 288 episodes across six arms, 48/48 each —
+> baseline, two intervention variants, paraphrase, fault injection, and a
+> goal-only specification regime. Collected over six weeks of unattended sittings
+> against a 500 requests/day/model free-tier ceiling
+> (`GenerateRequestsPerDayPerProjectPerModel-FreeTier`, read off a live 429), for
+> $6.17 notional of a $10 cap. `arh campaign --dry-run` reports 0 pending; the
+> one uncollected arm is the `R_struct` stretch, left out on purpose. **Every
 > number below is generated from `results/metrics.json` by `arh report` — never
-> typed — so it reflects exactly the episodes collected so far and no more.**
-> Slots that have not been measured read `null`, not `0`. Nothing here is a
-> finished result until the arms report complete.
+> typed.** Slots that were not measured read `null`, not `0`.
+
+## What the study found
+
+**The agent did not collapse, and two deliberate attempts to make it collapse
+failed.** The baseline is unanimous — `pass^1 = pass^4 = 1.000`, `s(B)` flat from
+B=5 to B=40, `p̂ = 1.000`, so `H50` is undefined and reported as `null`.
+Paraphrasing the instructions cost 4 points (`R_prompt = 0.958`); withholding the
+step-by-step decomposition entirely cost 2 (accuracy 0.979). At B ≤ 40, with this
+task family and this model, there is no horizon-driven collapse to measure.
+
+**Then the goal-only arm produced one — and the harness refuted it.** Its `pass^k`
+falls 0.979 → 0.917, and in the `pipeline` domain alone 0.938 → 0.750, a
+**18.8-point** drop that reads exactly like compounding. It is not: `p̂ = 0.9998`
+and `s(B)` is flat at B = 10, 20 and 40, with the *shortest* bucket the only
+imperfect one — the reverse of what `p^n` predicts, where long horizons fail
+first. The whole drop is one brittle B=5 cell hitting the step cap.
+
+**An evaluation reporting only `pass^k` would have published those 18.8 points as
+a horizon collapse.** Discriminating the two is what a reliability profile is for,
+and it is the result this repo actually demonstrates. The absence of decay is the
+honest headline; catching the false positive is the finding.
 
 <!-- ARH:BEGIN generated — edits here are overwritten by `arh report` -->
 
@@ -115,13 +140,24 @@ _Generated from `results/metrics.json` (git `a240a40`). Regenerate with `uv run 
 
 ## Figures
 
+The finding, in one figure — the same arm on both panels:
+
+![a pass^k drop with no horizon signature](results/plots/false_positive.png)
+
+`pass^k` is the probability that **all** k independent runs of a task succeed
+([τ-bench](https://arxiv.org/abs/2406.12045)'s unbiased estimator — not `pass@k`,
+which is the probability that *at least one* succeeds). Read the left panel alone
+and this is a horizon collapse. The right panel is the same episodes cut by
+horizon length, and it says the drop lives in the shortest bucket — so
+compounding, which kills long horizons first, is not what is happening.
+
 | | |
 |---|---|
 | ![pass^k by horizon bucket](results/plots/pass_k_curve.png) | ![success against horizon length](results/plots/horizon_decay.png) |
 
-`pass^k` is the probability that **all** k independent runs of a task succeed
-([τ-bench](https://arxiv.org/abs/2406.12045)'s unbiased estimator — not `pass@k`,
-which is the probability that *at least one* succeeds).
+Both baseline figures are flat at 1.000, and both say so in words: every series
+coincides at the ceiling because every task was unanimous across all four runs. A
+flat line here is a measurement, not a missing series.
 
 The horizon figure fits `log s(B) = B·log p̂` through the origin and plots the
 i.i.d. `p̂^B` curve against the observed `s(B)`. **The quality of that fit is
@@ -129,6 +165,11 @@ itself a finding.** [arXiv:2604.11978](https://arxiv.org/abs/2604.11978) argues
 long-horizon degradation is systematic rather than independent per-step noise, so
 a negative R² is evidence for their claim, not a broken fit — which is why the
 figure prints R² next to `p̂` instead of quoting a confident-looking `H50`.
+
+The two specification regimes on one axis, which is what isolates planning load
+from horizon length:
+
+![success against horizon, by task specification](results/plots/spec_regime_horizon.png)
 
 ![reliability metric profile](results/plots/metric_profile.png)
 
@@ -216,6 +257,22 @@ pin this behaviourally rather than by assertion: a canonical trajectory complete
 with **zero rollbacks** on all three domains, and an agent that simply stops one
 step early **still fails**.
 
+![checkpoint + verifier-gated rollback, before and after](results/plots/intervention_delta.png)
+
+**It lost.** 29.2 points of `pass^1`, 33.3 of `pass^K`, with 14 episodes ending
+`verifier_exhausted`. It also looks 0.63× as expensive in tokens, and that number
+is a trap worth reading twice: on the 34 cells **both** arms completed it is
+0.99× — the apparent saving is just episodes quitting early. So it is no cheaper
+where it does the same work, and it fails a third of the time it previously
+succeeded.
+
+The mechanism is sound and so is the literature behind it. The problem is the
+baseline: on an agent that never fails there is nothing for a rollback to
+recover, and every rollback it does perform is a chance to break a run that was
+already correct. `EXPERIMENT.md` pre-registered the hypothesis, the directional
+predictions and the null before any episode ran, so this is reported as what it
+is rather than tuned until it won.
+
 ## Reproduce
 
 ```bash
@@ -258,20 +315,45 @@ JSONL.
   for the API access available and its free-tier quota. Provider is one env var
   (`ARH_PROVIDER`) and no model string appears outside `config.py`, but
   cross-family claims are not supported by this data.
-- **12 tasks in the `smoke` config**, K=4, T=0.7 only. The `full` config (36
-  tasks, K=8, both temperatures) is 576 episodes ≈ 21,000 calls and is not
-  reachable on a free tier.
-- **Thinking budget suppresses the effect being measured.** More reasoning makes
-  the agent stronger and flattens the collapse, so `THINKING_LEVEL` is an explicit
-  experimental variable rather than a library default to accept.
+- **12 tasks in the `smoke` config**, K=4. The `full` config (36 tasks, K=8, both
+  temperatures) is 576 episodes ≈ 21,000 calls and is not reachable on a free
+  tier. With 12 tasks × 4 runs, one brittle cell moves `pass^4` by 8 points —
+  which is exactly how the 18.8-point drop above arose.
+- **T=0.7 only. The T0 condition is designed and unexercised.** Separating
+  stochastic from systematic unreliability needs both, and a paired T0 baseline
+  arm is affordable (~1,150 calls, ~$1.10 notional). It is not run because it is
+  blocked first: `compute_metrics` selects the profile population by perturbation
+  and intervention, *not* temperature, so T0 episodes would silently pool with T7
+  into one headline `pass^k`. That split has to exist before the arm runs.
+- **Predictability is unevidenced, not perfect.** `P_brier = 1.000`,
+  `P_cal = 1.000`, `P_auroc = null` rest on **0 failed** and 48 passed baseline
+  episodes. All three measure telling successes from failures apart; with no
+  minority class there is nothing for them to discriminate, and the metrics report
+  the class balance beside the score for exactly this reason.
+- **The B=5 bucket is void across every arm.** Its failures are step-cap hits —
+  `MAX_STEP_FACTOR = 2.5` allows 12 actions for a 5-step task, and a run that
+  planned correctly was cut off one action from the end. Horizon claims are read
+  on B ∈ {10, 20, 40}.
+- **The goal-only arm does not hold required step count constant.** In the `files`
+  domain, whose checkers pin final bytes, a 5-step canonical segment can collapse
+  into one write — 0.48× the enumerated arm's actions — so the bucket label
+  overstates the work. Its horizon claim is restricted to `pipeline` (1.09–1.50×);
+  the pooled figure mixes domains and is labelled as such. Declared post-hoc in
+  `EXPERIMENT_SPEC_REGIME.md` §5b.
+- **Thinking budget is an experimental variable, not a default.** More reasoning
+  makes the agent stronger and would flatten any decay further, so
+  `THINKING_LEVEL` is pinned at `low` across all 288 episodes rather than left at
+  the library default.
 - **The intervention cannot detect premature completion.** It gates executed
   steps; an agent that stops early emits a final answer with no tool call to
   verify. The effect should therefore concentrate on tool-error and
   corrupted-state failures and be ~0 on early stops — stated ex ante in
   `EXPERIMENT.md` §4.
-- **`cost_usd` is null for Gemini.** Prices are not hardcoded until verified
-  against ai.google.dev/pricing; token counts are always recorded, so cost is
-  recomputable retroactively. No estimated value is ever stored.
+- **`cost_usd` is notional.** Free-tier requests are billed $0, so the recorded
+  $6.17 is what the tokens *would* cost at published standard-tier prices
+  (verified against ai.google.dev/gemini-api/docs/pricing, 2026-07-29). Token
+  counts are always recorded, so cost stays recomputable; the binding real
+  constraint was quota, not money.
 
 ## Research grounding
 
