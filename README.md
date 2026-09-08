@@ -134,7 +134,7 @@ Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 14}`
 
 ---
 
-_Generated from `results/metrics.json` (git `88f9270`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `ad5933d`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 

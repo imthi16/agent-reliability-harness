@@ -20,6 +20,8 @@
 #   - a quota stop records no partial episode and exits 3, which is "come back
 #     later", not a failure
 #   - a lock file prevents two sittings racing the same JSONL; the second exits 4
+#   - and it refuses to recompute or commit while ANY sitting owns that JSONL,
+#     including a manual one this script never contended with (see below)
 #
 # Install (every 4 hours). Note the quotes: this path contains a space, and cron
 # hands the line to `sh -c`, which would otherwise split it.
@@ -80,6 +82,36 @@ export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
     *) echo "--- campaign exited $status (not a quota stop) — investigate" ;;
   esac
 
+  # Is anyone still writing episodes? If so, everything below would publish a
+  # mid-flight snapshot, so none of it runs.
+  #
+  # This is NOT covered by the exit-4 branch above, which was the assumption that
+  # let it happen. On 2026-09-08 a manual `arh campaign --arms struct` sitting was
+  # collecting while this job fired. `struct` is not in DEFAULT_ARMS, so *this*
+  # script's campaign found nothing pending, never contended for the lock, and
+  # exited 0 -- then recomputed and committed 88f9270 with R_struct measured on 41
+  # of 48 episodes. A partial arm published as a finished measurement.
+  #
+  # So the guard is the lock itself, not this run's exit status. The PID is checked
+  # for liveness because a watchdog-killed sitting (124/130 above) leaves the lock
+  # behind, and refusing to publish forever afterwards would be its own failure.
+  LOCK="$REPO/results/raw/episodes.jsonl.lock"
+  holder=""
+  if [ -f "$LOCK" ]; then
+    pid="$(cat "$LOCK" 2>/dev/null)"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      holder="$pid"
+    else
+      echo "--- stale lock (PID ${pid:-unset} is gone); proceeding with the refresh"
+    fi
+  fi
+
+  if [ -n "$holder" ]; then
+    echo "--- SKIPPING metrics, report and commit: PID $holder still owns"
+    echo "    results/raw/episodes.jsonl. Any snapshot now would be mid-flight."
+    echo "    Whoever finishes that sitting refreshes the evidence pack."
+  else
+
   # Refresh derived artefacts from whatever is now on disk. All of these are pure
   # recomputations over results/raw/ and spend no quota, so they are safe to run
   # even on a sitting that recorded nothing. --inject keeps the README's numbers
@@ -113,6 +145,8 @@ Full test suite passed before this commit." \
   else
     echo "--- no new episodes; nothing to commit"
   fi
+
+  fi   # end of the "nobody owns the JSONL" guard
 
   # Completion banner, so finishing is visible without reading the whole log.
   if uv run arh campaign --dry-run 2>/dev/null | grep -q "^0 episodes pending"; then
