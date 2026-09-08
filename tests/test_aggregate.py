@@ -81,6 +81,67 @@ def test_perturbed_episodes_do_not_contaminate_the_baseline_profile(tmp_path, su
     assert metrics["n_baseline_episodes"] == 4
 
 
+def test_temperatures_do_not_pool_into_one_profile(suite):
+    """T0 and T7 are different populations, exactly like control vs intervention.
+
+    `PLANS["full"]` runs both, so before the split a full campaign averaged two
+    sampling conditions into one pass^k / C_out / P_brier -- a number belonging
+    to neither condition, with no error and nothing in the output saying so.
+    """
+    task = suite["files-b05-t1"]
+    warm = [run_episode(task, ReplayModel(task.solution), k_index=k, temperature=0.7)
+            for k in range(4)]
+    # Every T0 run fails, so pooling would be visible as a halved pass^1.
+    cold = [run_episode(task, ReplayModel(task.solution[:-1]), k_index=k, temperature=0.0)
+            for k in range(4)]
+
+    metrics = compute_metrics(warm + cold)
+
+    assert metrics["profile_temperature"] == 0.7
+    assert metrics["n_baseline_episodes"] == 4, "only the canonical condition is scored"
+    assert metrics["pass_k"]["1"] == pytest.approx(1.0), "T0 failures must not leak in"
+    assert metrics["conditions"]["baseline_temperatures"] == [0.0, 0.7]
+
+
+def test_sampling_regimes_report_both_conditions_paired(suite):
+    task = suite["files-b05-t1"]
+    warm = [run_episode(task, ReplayModel(task.solution), k_index=k, temperature=0.7)
+            for k in range(4)]
+    cold = [run_episode(task, ReplayModel(task.solution[:-1]), k_index=k, temperature=0.0)
+            for k in range(4)]
+
+    regimes = compute_metrics(warm + cold)["sampling_regimes"]
+
+    assert set(regimes["by_temperature"]) == {"0.0", "0.7"}
+    assert regimes["by_temperature"]["0.7"]["accuracy"] == pytest.approx(1.0)
+    assert regimes["by_temperature"]["0.0"]["accuracy"] == pytest.approx(0.0)
+    assert regimes["n_cells_paired"] == 4
+    # Signed low -> high, so a negative number always reads as "sampling costs this".
+    assert regimes["delta"]["from_temperature"] == 0.0
+    assert regimes["delta"]["to_temperature"] == 0.7
+    assert regimes["delta"]["accuracy_points"] == pytest.approx(100.0)
+
+
+def test_one_temperature_is_not_reported_as_a_comparison(suite):
+    """The 288 collected episodes are all T=0.7; that is not a T0-vs-T7 result."""
+    task = suite["files-b05-t1"]
+    records = [run_episode(task, ReplayModel(task.solution), k_index=k, temperature=0.7)
+               for k in range(4)]
+    metrics = compute_metrics(records)
+    assert metrics["sampling_regimes"] is None
+    assert metrics["profile_temperature"] == 0.7
+
+
+def test_profile_falls_back_when_the_canonical_temperature_is_absent(suite):
+    """A T0-only study still gets a profile, and it says which condition it is."""
+    task = suite["files-b05-t1"]
+    records = [run_episode(task, ReplayModel(task.solution), k_index=k, temperature=0.0)
+               for k in range(4)]
+    metrics = compute_metrics(records)
+    assert metrics["profile_temperature"] == 0.0
+    assert metrics["n_baseline_episodes"] == 4
+
+
 def test_metrics_are_deterministic(tmp_path, suite):
     records = _fixture_episodes(suite, ["orders-b05-t1"])
     a = compute_metrics(records)

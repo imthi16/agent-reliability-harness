@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from arh.config import PROFILE_TEMPERATURE
 from arh.metrics.consistency import consistency_profile
 from arh.metrics.horizon import fit_horizon, variance_by_bucket
 from arh.metrics.pass_k import (
@@ -41,7 +42,7 @@ def compute_metrics(records: Iterable[EpisodeRecord]) -> dict:
     # the robustness dimension, and intervention episodes are a separate arm
     # reported by compare_arms(). Letting them in here would quietly mix the
     # before and after populations into one headline pass^k.
-    baseline = [r for r in records if r.perturbation == "none" and not r.intervention]
+    baseline, profile_temp, temps_present = _profile_population(records)
     scored = baseline or records
 
     curve = pass_k_curve(scored)
@@ -71,10 +72,15 @@ def compute_metrics(records: Iterable[EpisodeRecord]) -> dict:
         "git_sha": git_sha(),
         "n_episodes": len(records),
         "n_baseline_episodes": len(baseline),
+        # Which sampling condition the profile above describes. Never omit it: a
+        # reader cannot otherwise tell a single-temperature study from one where
+        # a second condition was collected and excluded.
+        "profile_temperature": profile_temp,
         "conditions": {
             "provider": sorted({r.provider for r in records}),
             "agent_models": sorted({r.agent_model for r in records}),
             "temperatures": sorted({r.temperature for r in records}),
+            "baseline_temperatures": temps_present,
             "thinking_levels": sorted({r.thinking_level for r in records}),
             "perturbations": sorted({r.perturbation for r in records}),
         },
@@ -122,7 +128,81 @@ def compute_metrics(records: Iterable[EpisodeRecord]) -> dict:
         # Task-specification regimes, reported separately from R_Rob on purpose
         # (see _spec_regimes). None until the `goal` arm has run.
         "spec_regimes": _spec_regimes(records),
+        # T0 vs T7 side by side. None until a second sampling condition exists.
+        "sampling_regimes": _sampling_regimes(records),
         "incomplete": _incomplete(dims, curve, fit),
+    }
+
+
+def _profile_population(
+    records: list[EpisodeRecord],
+) -> tuple[list[EpisodeRecord], float | None, list[float]]:
+    """The unperturbed, untreated episodes at **one** sampling temperature.
+
+    The perturbation and intervention filters here have always been about not
+    mixing populations into one headline. Temperature is the same kind of split
+    and was missing: `PLANS["full"]` runs T0 and T7, so on a full campaign the
+    profile would have averaged two sampling conditions into one pass^k, C_out
+    and P_brier — a number belonging to neither, with nothing in the output
+    saying so and no error raised.
+
+    With one temperature present this is a no-op, which is why it does not move
+    any number already published from the 288 smoke episodes.
+
+    Returns (episodes, the temperature they were taken at, all temperatures the
+    untreated arm covers).
+    """
+    baseline = [r for r in records if r.perturbation == "none" and not r.intervention]
+    temps = sorted({r.temperature for r in baseline})
+    if len(temps) <= 1:
+        return baseline, (temps[0] if temps else None), temps
+
+    # The canonical condition, when it is present. Falling back to the lowest
+    # temperature rather than to "whichever has more episodes": a population
+    # chosen by episode count would silently change identity as a campaign
+    # collects, so the same metrics.json field would mean different things on
+    # different days.
+    chosen = PROFILE_TEMPERATURE if PROFILE_TEMPERATURE in temps else temps[0]
+    return [r for r in baseline if r.temperature == chosen], chosen, temps
+
+
+def _sampling_regimes(records: list[EpisodeRecord]) -> dict | None:
+    """T0 vs T7 on the untreated arm, paired on the cells both conditions ran.
+
+    The gap is the point, not an inconvenience: variance that disappears at
+    temperature 0 is stochastic, and variance that survives it is systematic and
+    belongs to the agent's policy. Reported separately from the profile for the
+    same reason `spec_regimes` is — folding a second condition into R_Con would
+    move an already-published number.
+    """
+    baseline = [r for r in records if r.perturbation == "none" and not r.intervention]
+    temps = sorted({r.temperature for r in baseline})
+    if len(temps) < 2:
+        return None
+
+    by_temp = {t: [r for r in baseline if r.temperature == t] for t in temps}
+    cells = [{(r.task_id, r.k_index) for r in rs} for rs in by_temp.values()]
+    shared = set.intersection(*cells)
+    pair = lambda rs: [r for r in rs if (r.task_id, r.k_index) in shared]
+    profiles = {f"{t:.1f}": _arm_profile(pair(by_temp[t])) for t in temps}
+
+    low, high = profiles[f"{temps[0]:.1f}"], profiles[f"{temps[-1]:.1f}"]
+    points = lambda x, y: None if x is None or y is None else (y - x) * 100
+    return {
+        "by_temperature": profiles,
+        "profile_temperature": PROFILE_TEMPERATURE,
+        "n_cells_paired": len(shared),
+        # Signed from the lowest temperature to the highest, so a negative number
+        # always means "sampling noise costs this much".
+        "delta": {
+            "from_temperature": temps[0],
+            "to_temperature": temps[-1],
+            "accuracy_points": points(low["accuracy"], high["accuracy"]),
+            "pass_1_points": points(low["pass_1"], high["pass_1"]),
+            "pass_k_max_points": points(low["pass_k_max"], high["pass_k_max"]),
+            "R_Con": None if low["R_Con"] is None or high["R_Con"] is None
+                     else high["R_Con"] - low["R_Con"],
+        },
     }
 
 
@@ -197,10 +277,10 @@ def _arm_profile(records: list[EpisodeRecord]) -> dict:
         "h50": fit.h50,
         "R_Con": consistency["R_Con"],
         "R_Pred": predictability["R_Pred"],
-        # Cost is carried in tokens and calls as well as dollars: the Gemini
-        # models have no verified price, so cost_usd is None and an
-        # overhead figure quoted only in dollars would be null exactly when
-        # the experiment needs it.
+        # Cost is carried in tokens and calls as well as dollars. Dollars alone
+        # would be the wrong unit even now that Gemini prices are verified and
+        # backfilled: free-tier requests bill $0, so cost_usd is notional while
+        # calls and tokens are what the daily quota actually meters.
         "mean_api_calls": mean("api_calls"),
         "mean_n_actions": mean("n_actions"),
         "mean_total_tokens": (

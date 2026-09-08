@@ -153,6 +153,20 @@ PLANS: dict[str, RunPlan] = {
     "full": RunPlan(name="full", k_runs=8, temperatures=(0.0, 0.7), variants=(1, 2, 3)),
 }
 
+# The sampling condition the headline reliability profile is computed at.
+#
+# `full` runs T0 *and* T7 by design, and the two are different populations: T0 vs
+# T7 is what separates stochastic from systematic unreliability, which is the
+# whole reason both are run. So the profile has to name one of them. Pooling them
+# would report a pass^k, C_out and P_brier belonging to neither condition, and
+# nothing in the output would say so.
+#
+# 0.7 rather than 0.0 because every episode collected so far is at 0.7: pinning
+# the canonical condition to the other value would silently redefine what the
+# already-published numbers mean. The T0 arm is reported beside it, not merged
+# into it (`sampling_regimes` in metrics.json).
+PROFILE_TEMPERATURE = 0.7
+
 
 @functools.lru_cache
 def get_settings() -> Settings:
