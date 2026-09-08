@@ -1,5 +1,5 @@
 {
-  "R": 0.9645024123749469,
+  "R": 0.9648976246604031,
   "conditions": {
     "agent_models": [
       "gemini-3.1-flash-lite"
@@ -35,10 +35,10 @@
   "dimensions": {
     "R_Con": 0.9224706517589869,
     "R_Pred": 1.0,
-    "R_Rob": 0.9710365853658537
+    "R_Rob": 0.9722222222222222
   },
-  "generated_at": "2026-09-08T06:30:04.791011+00:00",
-  "git_sha": "f38b44c",
+  "generated_at": "2026-09-08T06:46:04.445723+00:00",
+  "git_sha": "88f9270",
   "headline": {
     "delta_points": 0.0,
     "h50": null,
@@ -171,7 +171,7 @@
     "n_paired_cells": 48,
     "preregistered": true,
     "unpaired_episodes_excluded": {
-      "control_only": 185,
+      "control_only": 192,
       "intervention_only": 0
     },
     "variant": "pruned",
@@ -265,7 +265,7 @@
       "n_paired_cells": 48,
       "preregistered": false,
       "unpaired_episodes_excluded": {
-        "control_only": 185,
+        "control_only": 192,
         "intervention_only": 0
       },
       "variant": "localized",
@@ -358,7 +358,7 @@
       "n_paired_cells": 48,
       "preregistered": true,
       "unpaired_episodes_excluded": {
-        "control_only": 185,
+        "control_only": 192,
         "intervention_only": 0
       },
       "variant": "pruned",
@@ -369,7 +369,7 @@
   },
   "langsmith_projects": [],
   "n_baseline_episodes": 48,
-  "n_episodes": 329,
+  "n_episodes": 336,
   "pass_k": {
     "1": 1.0,
     "2": 1.0,
@@ -415,7 +415,7 @@
   },
   "profile_temperature": 0.7,
   "robustness": {
-    "R_Rob": 0.9710365853658537,
+    "R_Rob": 0.9722222222222222,
     "R_fault": 0.9791666666666666,
     "R_fault_detail": {
       "acc_baseline": 1.0,
@@ -434,14 +434,14 @@
       "n_tasks": 12,
       "ratio": 0.9583333333333334
     },
-    "R_struct": 0.975609756097561,
+    "R_struct": 0.9791666666666666,
     "R_struct_detail": {
       "acc_baseline": 1.0,
-      "acc_perturbed": 0.975609756097561,
-      "n_baseline": 44,
-      "n_perturbed": 41,
-      "n_tasks": 11,
-      "ratio": 0.975609756097561
+      "acc_perturbed": 0.9791666666666666,
+      "n_baseline": 48,
+      "n_perturbed": 48,
+      "n_tasks": 12,
+      "ratio": 0.9791666666666666
     }
   },
   "sampling_regimes": null,

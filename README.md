@@ -53,8 +53,8 @@ honest headline; catching the false positive is the finding.
 
 - **pass^1 = 1.000** → **pass^4 = 1.000**  (**-0.0 pts**)
 - effective per-step success **p̂ = 1.000** → **H50 = null steps**
-- overall **R = 0.965**  R_Con = 0.922  R_Pred = 1.000  R_Rob = 0.971
-- computed from **48 baseline episodes** (329 total), models: gemini-3.1-flash-lite
+- overall **R = 0.965**  R_Con = 0.922  R_Pred = 1.000  R_Rob = 0.972
+- computed from **48 baseline episodes** (336 total), models: gemini-3.1-flash-lite
 - ⚠️ predictability rests on **0 failed** and **48 passed** scored episodes: `P_brier` / `P_cal` / `P_auroc` all measure telling the two apart, so with a minority class this thin they are **unevidenced, not high**.
 
 ## Reliability metric profile
@@ -71,10 +71,10 @@ honest headline; catching the false positive is the finding.
 | Predictability | `P_auroc` | null | confidence ranks a success above a failure (Mann–Whitney U) |
 | Robustness | `R_prompt` | 0.958 | accuracy retained under the committed instruction paraphrases |
 | Robustness | `R_fault` | 0.979 | accuracy retained under 15% transient tool faults |
-| Robustness | `R_struct` | 0.976 | accuracy retained with observations rendered as YAML (stretch) |
+| Robustness | `R_struct` | 0.979 | accuracy retained with observations rendered as YAML (stretch) |
 | **Consistency** | **`R_Con`** | **0.922** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
 | **Predictability** | **`R_Pred`** | **1.000** | `P_brier` |
-| **Robustness** | **`R_Rob`** | **0.971** | `mean(R_prompt, R_fault [, R_struct])` |
+| **Robustness** | **`R_Rob`** | **0.972** | `mean(R_prompt, R_fault [, R_struct])` |
 | **Overall** | **`R`** | **0.965** | `(R_Con + R_Pred + R_Rob) / 3` |
 
 ## pass^k curve
@@ -126,7 +126,7 @@ Failure modes — enumerated: `{}`; goal-only: `{"step_limit": 1}`
 | mean actions/episode | 22.0 | 17.3 |  |
 | rollbacks/episode | 0.000 | 0.875 |  |
 | tokens/episode, cells both completed (n=34) |  |  | 0.99x |
-Paired on 48 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 185 control-only, 0 intervention-only.
+Paired on 48 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 192 control-only, 0 intervention-only.
 
 Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 14}`
 
@@ -134,7 +134,7 @@ Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 14}`
 
 ---
 
-_Generated from `results/metrics.json` (git `f38b44c`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `88f9270`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 
