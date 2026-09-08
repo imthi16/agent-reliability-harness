@@ -96,6 +96,10 @@ class Task(BaseModel):
     seed: int  # seeds the episode environment (and task generation)
     instruction: str
     paraphrases: list[str] = Field(default_factory=list)  # frozen in paraphrases.json
+    # Same recipe, decomposition withheld — the `goal` arm. Rendered at build
+    # time like `instruction`, not committed to disk: it is derived from the
+    # templates, so freezing it would just be a staleness trap.
+    goal_instruction: str = ""
     tool_whitelist: list[str]
     min_steps: int  # == bucket; length of the canonical solution
     checker: Checker

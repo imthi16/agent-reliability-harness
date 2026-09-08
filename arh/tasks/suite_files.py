@@ -14,7 +14,7 @@ from zlib import crc32
 from arh.agent.tools import LOG_TAGS, TOOL_NAMES, make_env
 from arh.config import BUCKETS, VARIANTS
 from arh.tasks.schema import Checker, StateAssertion, Task, load_paraphrases
-from arh.tasks.wordings import Recipe, render_instruction
+from arh.tasks.wordings import Recipe, render_goal_instruction, render_instruction
 
 DOMAIN = "files"
 
@@ -89,6 +89,7 @@ def _build_one(bucket: int, variant: int) -> tuple[Task, Recipe]:
         variant=variant,
         seed=seed,
         instruction=render_instruction(DOMAIN, recipe, 0),
+        goal_instruction=render_goal_instruction(DOMAIN, recipe),
         paraphrases=load_paraphrases().get(f"{DOMAIN}-b{bucket:02d}-t{variant}", []),
         tool_whitelist=list(TOOL_NAMES[DOMAIN]),
         min_steps=bucket,

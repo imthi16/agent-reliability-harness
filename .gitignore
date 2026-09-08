@@ -4,12 +4,39 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 .env
+# Also the variants, because a rotated-key sitting writes a backup and `.env`
+# alone does not cover `.env.bak.<ts>` — an untracked file holding live keys that
+# any `git add -A` would commit. Backups belong in ~/.cache/arh-backups/; this is
+# the second line of defence for when one is written here anyway.
+.env.*
 
-# results/ is gitignored except metrics.json, plots, and one committed sample episode
+# results/ is gitignored except the evidence pack: metrics.json, experiment.json,
+# plots, and the raw episodes every number is recomputed from.
+#
+# The raw campaign JSONL is committed deliberately, reversing the original
+# "one sample episode only" policy. CLAUDE.md's hard rule is that every reported
+# number must be recomputable; with the episodes withheld, `arh metrics` on a
+# clean clone recomputes the *mechanism* against a single sample and produces
+# different numbers than the README quotes — so nobody could actually check the
+# headline. The whole smoke study is ~1.1 MB (~6.6 KB/episode), which is nothing
+# against being independently verifiable. Revisit only if the `full` config lands
+# (576+ episodes, ~3.7 MB) and the repo starts feeling heavy.
 results/*
 !results/metrics.json
+!results/experiment.json
 !results/plots/
 !results/plots/**
 !results/raw/
 results/raw/*
-!results/raw/sample_episode.jsonl
+!results/raw/*.jsonl
+results/logs/
+
+# Episodes withdrawn from the study, kept for audit. A withdrawal is a claim
+# about data ("these 73 are not comparable"), and a claim nobody can check is
+# worth as much as an uncommitted number. Deliberately NOT under results/raw/:
+# `arh metrics` globs `raw/*.jsonl`, so a quarantine file left there is silently
+# read straight back into the metrics it was removed from — which happened once.
+!results/quarantine/
+results/quarantine/*
+!results/quarantine/*.jsonl
+results/quarantine/*.bak-*

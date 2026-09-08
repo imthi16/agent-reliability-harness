@@ -45,3 +45,17 @@ class FaultyEnv:
 
     def snapshot(self) -> dict:
         return self.env.snapshot()
+
+    def checkpoint(self) -> dict:
+        return self.env.checkpoint()
+
+    def restore(self, checkpoint: dict) -> None:
+        """Roll back the wrapped environment, but never the fault schedule.
+
+        `step_index` keeps advancing across a rollback on purpose. Rewinding it
+        would replay the identical fault draw on every retry, so a step that
+        tripped an injected 503 could never succeed — the intervention would
+        loop until its retries were spent and the R_fault arm would measure the
+        injector, not the agent.
+        """
+        self.env.restore(checkpoint)

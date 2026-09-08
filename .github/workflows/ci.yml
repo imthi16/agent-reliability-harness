@@ -1,0 +1,38 @@
+name: ci
+
+# No provider credentials are available here by design: every number this repo
+# reports must be recomputable from committed episodes alone.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+
+      - name: Unit tests (metrics, tasks, runner, orchestrator)
+        run: uv run pytest -q
+
+      - name: Recompute metrics from the committed sample episode
+        run: |
+          uv run arh metrics \
+            --from results/raw/sample_episode.jsonl \
+            --out /tmp/metrics.json
+          test -s /tmp/metrics.json
+
+      - name: Report renders from the committed metrics (figures + markdown)
+        run: |
+          uv run arh report --metrics results/metrics.json --out-dir /tmp/report
+          test -s /tmp/report/report.md
+
+      - name: Paraphrases are in sync with the wording templates
+        run: |
+          uv run python -m arh.tasks.perturb.build_paraphrases
+          git diff --exit-code arh/tasks/perturb/paraphrases.json

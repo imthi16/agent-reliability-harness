@@ -1,0 +1,521 @@
+{
+  "R": 0.9648976246604031,
+  "conditions": {
+    "agent_models": [
+      "gemini-3.1-flash-lite"
+    ],
+    "baseline_temperatures": [
+      0.7
+    ],
+    "perturbations": [
+      "fault",
+      "goal",
+      "none",
+      "prompt",
+      "struct"
+    ],
+    "provider": [
+      "google"
+    ],
+    "temperatures": [
+      0.7
+    ],
+    "thinking_levels": [
+      "low"
+    ]
+  },
+  "consistency": {
+    "C_conf": 1.0,
+    "C_out": 1.0,
+    "C_res": 0.8477041216916489,
+    "C_traj_d": 0.9400441346626515,
+    "C_traj_s": 0.8993715325079719,
+    "R_Con": 0.9224706517589869
+  },
+  "dimensions": {
+    "R_Con": 0.9224706517589869,
+    "R_Pred": 1.0,
+    "R_Rob": 0.9722222222222222
+  },
+  "generated_at": "2026-09-08T07:29:56.605643+00:00",
+  "git_sha": "ad5933d",
+  "headline": {
+    "delta_points": 0.0,
+    "h50": null,
+    "k_max": 4,
+    "p_hat": 1.0,
+    "pass_1": 1.0,
+    "pass_k_max": 1.0
+  },
+  "horizon": {
+    "fit": {
+      "buckets": [
+        5,
+        10,
+        20,
+        40
+      ],
+      "excluded_buckets": [],
+      "h50": null,
+      "observed": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "p_hat": 1.0,
+      "predicted": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "r_squared": null
+    },
+    "s_by_bucket": {
+      "10": 1.0,
+      "20": 1.0,
+      "40": 1.0,
+      "5": 1.0
+    },
+    "variance_by_bucket": {
+      "10": 0.0,
+      "20": 0.0,
+      "40": 0.0,
+      "5": 0.0
+    }
+  },
+  "incomplete": [],
+  "intervention": {
+    "control": {
+      "R_Con": 0.9224706517589869,
+      "R_Pred": 1.0,
+      "accuracy": 1.0,
+      "failure_modes": {},
+      "h50": null,
+      "k_max": 4,
+      "mean_api_calls": 24.041666666666668,
+      "mean_cost_usd": 0.023105822916666668,
+      "mean_n_actions": 22.041666666666668,
+      "mean_rollbacks": 0.0,
+      "mean_total_tokens": 81837.14583333333,
+      "mean_wall_time_s": 84.73500661860425,
+      "n_episodes": 48,
+      "p_hat": 1.0,
+      "pass_1": 1.0,
+      "pass_k": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0,
+        "4": 1.0
+      },
+      "pass_k_max": 1.0,
+      "s_by_bucket": {
+        "10": 1.0,
+        "20": 1.0,
+        "40": 1.0,
+        "5": 1.0
+      },
+      "verifier_model_calls": 0
+    },
+    "delta": {
+      "R_Con": -0.032225984303949406,
+      "R_Pred": 0.0,
+      "accuracy_points": -29.166666666666664,
+      "cost_multiple_api_calls": 0.7764298093587522,
+      "cost_multiple_api_calls_completed": 1.0024783147459728,
+      "cost_multiple_tokens": 0.632469006662877,
+      "cost_multiple_tokens_completed": 0.9898106966879882,
+      "cost_multiple_usd": 0.6493411878950066,
+      "cost_multiple_usd_completed": 0.9874277360368987,
+      "h50": null,
+      "n_cells_completed_by_both": 34,
+      "p_hat": -0.01317291354724981,
+      "pass_1_points": -29.166666666666664,
+      "pass_k_max_points": -33.333333333333336
+    },
+    "intervention": {
+      "R_Con": 0.8902446674550375,
+      "R_Pred": 1.0,
+      "accuracy": 0.7083333333333334,
+      "failure_modes": {
+        "verifier_exhausted": 14
+      },
+      "h50": 52.2717851551481,
+      "k_max": 4,
+      "mean_api_calls": 18.666666666666668,
+      "mean_cost_usd": 0.0150035625,
+      "mean_n_actions": 17.270833333333332,
+      "mean_rollbacks": 0.875,
+      "mean_total_tokens": 51759.458333333336,
+      "mean_wall_time_s": 66.45550623908358,
+      "n_episodes": 48,
+      "p_hat": 0.9868270864527502,
+      "pass_1": 0.7083333333333334,
+      "pass_k": {
+        "1": 0.7083333333333334,
+        "2": 0.6805555555555555,
+        "3": 0.6666666666666666,
+        "4": 0.6666666666666666
+      },
+      "pass_k_max": 0.6666666666666666,
+      "s_by_bucket": {
+        "10": 0.8333333333333334,
+        "20": 0.6666666666666666,
+        "40": 0.6666666666666666,
+        "5": 0.6666666666666666
+      },
+      "verifier_model_calls": 0
+    },
+    "k_max_comparable": true,
+    "n_paired_cells": 48,
+    "preregistered": true,
+    "unpaired_episodes_excluded": {
+      "control_only": 192,
+      "intervention_only": 0
+    },
+    "variant": "pruned",
+    "warnings": [
+      "the treated arm used 0.63x the control's tokens, but also only 17.3 actions per episode against 22.0 \u2014 its episodes ended sooner, so this must not be read as the intervention being cheaper; over the 34 cells both arms completed it is 0.99x"
+    ]
+  },
+  "intervention_by_variant": {
+    "localized": {
+      "control": {
+        "R_Con": 0.9224706517589869,
+        "R_Pred": 1.0,
+        "accuracy": 1.0,
+        "failure_modes": {},
+        "h50": null,
+        "k_max": 4,
+        "mean_api_calls": 24.041666666666668,
+        "mean_cost_usd": 0.023105822916666668,
+        "mean_n_actions": 22.041666666666668,
+        "mean_rollbacks": 0.0,
+        "mean_total_tokens": 81837.14583333333,
+        "mean_wall_time_s": 84.73500661860425,
+        "n_episodes": 48,
+        "p_hat": 1.0,
+        "pass_1": 1.0,
+        "pass_k": {
+          "1": 1.0,
+          "2": 1.0,
+          "3": 1.0,
+          "4": 1.0
+        },
+        "pass_k_max": 1.0,
+        "s_by_bucket": {
+          "10": 1.0,
+          "20": 1.0,
+          "40": 1.0,
+          "5": 1.0
+        },
+        "verifier_model_calls": 0
+      },
+      "delta": {
+        "R_Con": -0.12423793967513763,
+        "R_Pred": 0.0,
+        "accuracy_points": -18.75,
+        "cost_multiple_api_calls": 0.8353552859618717,
+        "cost_multiple_api_calls_completed": 0.9871106337271751,
+        "cost_multiple_tokens": 0.6901979872118993,
+        "cost_multiple_tokens_completed": 0.9160775638995193,
+        "cost_multiple_usd": 0.694355995219459,
+        "cost_multiple_usd_completed": 0.9196155133042327,
+        "h50": null,
+        "n_cells_completed_by_both": 39,
+        "p_hat": -0.0077389046289421115,
+        "pass_1_points": -18.75,
+        "pass_k_max_points": -33.333333333333336
+      },
+      "intervention": {
+        "R_Con": 0.7982327120838493,
+        "R_Pred": 1.0,
+        "accuracy": 0.8125,
+        "failure_modes": {
+          "verifier_exhausted": 9
+        },
+        "h50": 89.21955248606176,
+        "k_max": 4,
+        "mean_api_calls": 20.083333333333332,
+        "mean_cost_usd": 0.016043666666666668,
+        "mean_n_actions": 18.895833333333332,
+        "mean_rollbacks": 0.6875,
+        "mean_total_tokens": 56483.833333333336,
+        "mean_wall_time_s": 68.01999561785465,
+        "n_episodes": 48,
+        "p_hat": 0.9922610953710579,
+        "pass_1": 0.8125,
+        "pass_k": {
+          "1": 0.8125,
+          "2": 0.7222222222222222,
+          "3": 0.6875,
+          "4": 0.6666666666666666
+        },
+        "pass_k_max": 0.6666666666666666,
+        "s_by_bucket": {
+          "10": 0.8333333333333334,
+          "20": 0.9166666666666666,
+          "40": 0.75,
+          "5": 0.75
+        },
+        "verifier_model_calls": 0
+      },
+      "k_max_comparable": true,
+      "n_paired_cells": 48,
+      "preregistered": false,
+      "unpaired_episodes_excluded": {
+        "control_only": 192,
+        "intervention_only": 0
+      },
+      "variant": "localized",
+      "warnings": [
+        "the treated arm used 0.69x the control's tokens, but also only 18.9 actions per episode against 22.0 \u2014 its episodes ended sooner, so this must not be read as the intervention being cheaper; over the 39 cells both arms completed it is 0.92x"
+      ]
+    },
+    "pruned": {
+      "control": {
+        "R_Con": 0.9224706517589869,
+        "R_Pred": 1.0,
+        "accuracy": 1.0,
+        "failure_modes": {},
+        "h50": null,
+        "k_max": 4,
+        "mean_api_calls": 24.041666666666668,
+        "mean_cost_usd": 0.023105822916666668,
+        "mean_n_actions": 22.041666666666668,
+        "mean_rollbacks": 0.0,
+        "mean_total_tokens": 81837.14583333333,
+        "mean_wall_time_s": 84.73500661860425,
+        "n_episodes": 48,
+        "p_hat": 1.0,
+        "pass_1": 1.0,
+        "pass_k": {
+          "1": 1.0,
+          "2": 1.0,
+          "3": 1.0,
+          "4": 1.0
+        },
+        "pass_k_max": 1.0,
+        "s_by_bucket": {
+          "10": 1.0,
+          "20": 1.0,
+          "40": 1.0,
+          "5": 1.0
+        },
+        "verifier_model_calls": 0
+      },
+      "delta": {
+        "R_Con": -0.032225984303949406,
+        "R_Pred": 0.0,
+        "accuracy_points": -29.166666666666664,
+        "cost_multiple_api_calls": 0.7764298093587522,
+        "cost_multiple_api_calls_completed": 1.0024783147459728,
+        "cost_multiple_tokens": 0.632469006662877,
+        "cost_multiple_tokens_completed": 0.9898106966879882,
+        "cost_multiple_usd": 0.6493411878950066,
+        "cost_multiple_usd_completed": 0.9874277360368987,
+        "h50": null,
+        "n_cells_completed_by_both": 34,
+        "p_hat": -0.01317291354724981,
+        "pass_1_points": -29.166666666666664,
+        "pass_k_max_points": -33.333333333333336
+      },
+      "intervention": {
+        "R_Con": 0.8902446674550375,
+        "R_Pred": 1.0,
+        "accuracy": 0.7083333333333334,
+        "failure_modes": {
+          "verifier_exhausted": 14
+        },
+        "h50": 52.2717851551481,
+        "k_max": 4,
+        "mean_api_calls": 18.666666666666668,
+        "mean_cost_usd": 0.0150035625,
+        "mean_n_actions": 17.270833333333332,
+        "mean_rollbacks": 0.875,
+        "mean_total_tokens": 51759.458333333336,
+        "mean_wall_time_s": 66.45550623908358,
+        "n_episodes": 48,
+        "p_hat": 0.9868270864527502,
+        "pass_1": 0.7083333333333334,
+        "pass_k": {
+          "1": 0.7083333333333334,
+          "2": 0.6805555555555555,
+          "3": 0.6666666666666666,
+          "4": 0.6666666666666666
+        },
+        "pass_k_max": 0.6666666666666666,
+        "s_by_bucket": {
+          "10": 0.8333333333333334,
+          "20": 0.6666666666666666,
+          "40": 0.6666666666666666,
+          "5": 0.6666666666666666
+        },
+        "verifier_model_calls": 0
+      },
+      "k_max_comparable": true,
+      "n_paired_cells": 48,
+      "preregistered": true,
+      "unpaired_episodes_excluded": {
+        "control_only": 192,
+        "intervention_only": 0
+      },
+      "variant": "pruned",
+      "warnings": [
+        "the treated arm used 0.63x the control's tokens, but also only 17.3 actions per episode against 22.0 \u2014 its episodes ended sooner, so this must not be read as the intervention being cheaper; over the 34 cells both arms completed it is 0.99x"
+      ]
+    }
+  },
+  "langsmith_projects": [],
+  "n_baseline_episodes": 48,
+  "n_episodes": 336,
+  "pass_k": {
+    "1": 1.0,
+    "2": 1.0,
+    "3": 1.0,
+    "4": 1.0
+  },
+  "pass_k_by_bucket": {
+    "10": {
+      "1": 1.0,
+      "2": 1.0,
+      "3": 1.0,
+      "4": 1.0
+    },
+    "20": {
+      "1": 1.0,
+      "2": 1.0,
+      "3": 1.0,
+      "4": 1.0
+    },
+    "40": {
+      "1": 1.0,
+      "2": 1.0,
+      "3": 1.0,
+      "4": 1.0
+    },
+    "5": {
+      "1": 1.0,
+      "2": 1.0,
+      "3": 1.0,
+      "4": 1.0
+    }
+  },
+  "predictability": {
+    "P_auroc": null,
+    "P_brier": 1.0,
+    "P_cal": 1.0,
+    "R_Pred": 1.0,
+    "minority_class": 0,
+    "n_negative": 0,
+    "n_positive": 48,
+    "n_scored": 48,
+    "n_unscored": 0
+  },
+  "profile_temperature": 0.7,
+  "robustness": {
+    "R_Rob": 0.9722222222222222,
+    "R_fault": 0.9791666666666666,
+    "R_fault_detail": {
+      "acc_baseline": 1.0,
+      "acc_perturbed": 0.9791666666666666,
+      "n_baseline": 48,
+      "n_perturbed": 48,
+      "n_tasks": 12,
+      "ratio": 0.9791666666666666
+    },
+    "R_prompt": 0.9583333333333334,
+    "R_prompt_detail": {
+      "acc_baseline": 1.0,
+      "acc_perturbed": 0.9583333333333334,
+      "n_baseline": 48,
+      "n_perturbed": 48,
+      "n_tasks": 12,
+      "ratio": 0.9583333333333334
+    },
+    "R_struct": 0.9791666666666666,
+    "R_struct_detail": {
+      "acc_baseline": 1.0,
+      "acc_perturbed": 0.9791666666666666,
+      "n_baseline": 48,
+      "n_perturbed": 48,
+      "n_tasks": 12,
+      "ratio": 0.9791666666666666
+    }
+  },
+  "sampling_regimes": null,
+  "spec_regimes": {
+    "delta": {
+      "accuracy_points": -2.083333333333337,
+      "p_hat": -0.00020471169544111767,
+      "pass_1_points": -2.083333333333337,
+      "pass_k_max_points": -8.333333333333337
+    },
+    "enumerated": {
+      "R_Con": 0.9224706517589869,
+      "R_Pred": 1.0,
+      "accuracy": 1.0,
+      "failure_modes": {},
+      "h50": null,
+      "k_max": 4,
+      "mean_api_calls": 24.041666666666668,
+      "mean_cost_usd": 0.023105822916666668,
+      "mean_n_actions": 22.041666666666668,
+      "mean_rollbacks": 0.0,
+      "mean_total_tokens": 81837.14583333333,
+      "mean_wall_time_s": 84.73500661860425,
+      "n_episodes": 48,
+      "p_hat": 1.0,
+      "pass_1": 1.0,
+      "pass_k": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0,
+        "4": 1.0
+      },
+      "pass_k_max": 1.0,
+      "s_by_bucket": {
+        "10": 1.0,
+        "20": 1.0,
+        "40": 1.0,
+        "5": 1.0
+      },
+      "verifier_model_calls": 0
+    },
+    "goal_only": {
+      "R_Con": 0.8758108948450276,
+      "R_Pred": 0.9791666666666666,
+      "accuracy": 0.9791666666666666,
+      "failure_modes": {
+        "step_limit": 1
+      },
+      "h50": 3385.6210754265653,
+      "k_max": 4,
+      "mean_api_calls": 21.041666666666668,
+      "mean_cost_usd": 0.023264229166666667,
+      "mean_n_actions": 19.1875,
+      "mean_rollbacks": 0.0,
+      "mean_total_tokens": 79378.16666666667,
+      "mean_wall_time_s": 81.25861906572861,
+      "n_episodes": 48,
+      "p_hat": 0.9997952883045589,
+      "pass_1": 0.9791666666666666,
+      "pass_k": {
+        "1": 0.9791666666666666,
+        "2": 0.9583333333333334,
+        "3": 0.9375,
+        "4": 0.9166666666666666
+      },
+      "pass_k_max": 0.9166666666666666,
+      "s_by_bucket": {
+        "10": 1.0,
+        "20": 1.0,
+        "40": 1.0,
+        "5": 0.9166666666666666
+      },
+      "verifier_model_calls": 0
+    },
+    "n_cells_paired": 48
+  }
+}
