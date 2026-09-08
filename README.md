@@ -53,8 +53,8 @@ honest headline; catching the false positive is the finding.
 
 - **pass^1 = 1.000** → **pass^4 = 1.000**  (**-0.0 pts**)
 - effective per-step success **p̂ = 1.000** → **H50 = null steps**
-- overall **R = 0.964**  R_Con = 0.923  R_Pred = 1.000  R_Rob = 0.969
-- computed from **48 baseline episodes** (288 total), models: gemini-3.1-flash-lite
+- overall **R = 0.965**  R_Con = 0.922  R_Pred = 1.000  R_Rob = 0.971
+- computed from **48 baseline episodes** (329 total), models: gemini-3.1-flash-lite
 - ⚠️ predictability rests on **0 failed** and **48 passed** scored episodes: `P_brier` / `P_cal` / `P_auroc` all measure telling the two apart, so with a minority class this thin they are **unevidenced, not high**.
 
 ## Reliability metric profile
@@ -64,18 +64,18 @@ honest headline; catching the false positive is the finding.
 | Consistency | `C_out` | 1.000 | outcome agreement across the K repeats |
 | Consistency | `C_traj_d` | 0.940 | 1 − mean Jensen–Shannon distance between action-frequency distributions |
 | Consistency | `C_traj_s` | 0.899 | 1 − normalised Levenshtein distance between tool sequences |
-| Consistency | `C_res` | 0.851 | exp(−mean CV) over cost, wall time, api_calls, n_actions, error_count |
+| Consistency | `C_res` | 0.848 | exp(−mean CV) over cost, wall time, api_calls, n_actions, error_count |
 | Consistency | `C_conf` | 1.000 | exp(−CV of confidence) — reported, excluded from R_Con per HAL |
 | Predictability | `P_brier` | 1.000 | 1 − mean squared error of self-reported confidence |
 | Predictability | `P_cal` | 1.000 | 1 − ECE over 10 equal-width confidence bins |
 | Predictability | `P_auroc` | null | confidence ranks a success above a failure (Mann–Whitney U) |
 | Robustness | `R_prompt` | 0.958 | accuracy retained under the committed instruction paraphrases |
 | Robustness | `R_fault` | 0.979 | accuracy retained under 15% transient tool faults |
-| Robustness | `R_struct` | null | accuracy retained with observations rendered as YAML (stretch) |
-| **Consistency** | **`R_Con`** | **0.923** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
+| Robustness | `R_struct` | 0.976 | accuracy retained with observations rendered as YAML (stretch) |
+| **Consistency** | **`R_Con`** | **0.922** | `(C_out + (C_traj_d + C_traj_s)/2 + C_res) / 3` |
 | **Predictability** | **`R_Pred`** | **1.000** | `P_brier` |
-| **Robustness** | **`R_Rob`** | **0.969** | `mean(R_prompt, R_fault [, R_struct])` |
-| **Overall** | **`R`** | **0.964** | `(R_Con + R_Pred + R_Rob) / 3` |
+| **Robustness** | **`R_Rob`** | **0.971** | `mean(R_prompt, R_fault [, R_struct])` |
+| **Overall** | **`R`** | **0.965** | `(R_Con + R_Pred + R_Rob) / 3` |
 
 ## pass^k curve
 
@@ -104,7 +104,7 @@ honest headline; catching the false positive is the finding.
 | accuracy | 1.000 | 0.979 | -2.1 pts |
 | p̂ (per-step success) | 1.000 | 1.000 | -0.000 |
 | H50 (steps) | null | 3385.6 |  |
-| R_Con | 0.923 | 0.876 |  |
+| R_Con | 0.922 | 0.876 |  |
 Paired on 48 (task, k, temperature) cells. Same tasks, same seeds, same checkers — only the instruction's level of guidance differs. The enumerated instruction names every tool call and intermediate table; the goal-only instruction states each goal's end state and withholds the decomposition.
 
 Not included in `R_Rob`: this is a specification regime, not a perturbation.
@@ -120,13 +120,13 @@ Failure modes — enumerated: `{}`; goal-only: `{"step_limit": 1}`
 | accuracy | 1.000 | 0.708 | -29.2 pts |
 | p̂ | 1.000 | 0.987 | -0.013 |
 | H50 (steps) | null | 52.3 | null |
-| R_Con | 0.923 | 0.890 | -0.033 |
+| R_Con | 0.922 | 0.890 | -0.032 |
 | R_Pred | 1.000 | 1.000 | 0.000 |
 | mean tokens/episode | 81837 | 51759 | 0.63x |
 | mean actions/episode | 22.0 | 17.3 |  |
 | rollbacks/episode | 0.000 | 0.875 |  |
 | tokens/episode, cells both completed (n=34) |  |  | 0.99x |
-Paired on 48 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 144 control-only, 0 intervention-only.
+Paired on 48 (task, k, temperature, perturbation) cells; unpaired episodes excluded: 185 control-only, 0 intervention-only.
 
 Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 14}`
 
@@ -134,7 +134,7 @@ Failure modes — control: `{}`; intervention: `{"verifier_exhausted": 14}`
 
 ---
 
-_Generated from `results/metrics.json` (git `a240a40`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
+_Generated from `results/metrics.json` (git `f38b44c`). Regenerate with `uv run arh report`; every number is recomputable from `results/raw/` via `uv run arh metrics`._
 
 <!-- ARH:END -->
 
